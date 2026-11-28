@@ -4,7 +4,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildScenePlan, parseMarkedSegments, splitCaptionChunks, splitNamedOpen, stableVisualKey } = require('../lib/podcasts/videoPlan');
+const {
+  buildScenePlan,
+  captionBeatsFromSpeech,
+  parseMarkedSegments,
+  splitCaptionChunks,
+  splitNamedOpen,
+  stableVisualKey,
+} = require('../lib/podcasts/videoPlan');
 const {
   broadenVisualPrompt,
   hardenPlacePrompt,
@@ -86,12 +93,18 @@ test('topic stills use 2x work-res continuous pan; no zoompan breathing', () => 
   assert.match(source, /renderTopicBackground/);
   assert.match(source, /renderTopicOverlay/);
   assert.match(source, /topicMotionOverlayFilter/);
+  assert.match(source, /topicMotionTimedCaptionFilter/);
+  assert.match(source, /renderCaptionOverlay/);
   assert.match(source, /probeMp3DurationSec/);
   assert.match(source, /resolveVideoTotalSeconds/);
 });
 
 test('topicMotionFilter emits a fast 2x pan filter and caps long pans', () => {
-  const { topicMotionFilter, topicMotionOverlayFilter } = require('../lib/podcasts/videoPipeline');
+  const {
+    topicMotionFilter,
+    topicMotionOverlayFilter,
+    topicMotionTimedCaptionFilter,
+  } = require('../lib/podcasts/videoPipeline');
   const short = topicMotionFilter({ durationSeconds: 8, sceneIndex: 0 });
   assert.match(short, /scale=3840:2160:flags=bilinear/);
   assert.match(short, /scale=1920:1080:flags=bilinear/);
@@ -103,6 +116,18 @@ test('topicMotionFilter emits a fast 2x pan filter and caps long pans', () => {
   const overlay = topicMotionOverlayFilter({ durationSeconds: 12, sceneIndex: 0 });
   assert.match(overlay, /\[0:v\].*\[bg\]/);
   assert.match(overlay, /\[bg\]\[1:v\]overlay=0:0/);
+  const timed = topicMotionTimedCaptionFilter({
+    durationSeconds: 12,
+    sceneIndex: 0,
+    captionBeats: [
+      { text: 'First beat of the story', start: 0, end: 6 },
+      { text: 'Second beat keeps pace', start: 6, end: 12 },
+    ],
+  });
+  assert.match(timed, /\[1:v\]overlay=0:0:format=auto\[h\]/);
+  assert.match(timed, /\[2:v\]overlay=0:0:enable='between\(t\\,0\.000\\,6\.000\)'/);
+  assert.match(timed, /\[3:v\]overlay=0:0:enable='between\(t\\,6\.000\\,12\.000\)'/);
+  assert.match(timed, /\[v\]$/);
 });
 
 test('topic overlay chrome is separate from the panned photo', async () => {
@@ -122,7 +147,7 @@ test('topic overlay chrome is separate from the panned photo', async () => {
   const bgPixel = bg.getPixelColor(80, 60);
   const overlayPixel = overlay.getPixelColor(80, 60);
   assert.notEqual(bgPixel, overlayPixel);
-  assert.equal(overlay.getPixelColor(1900, 1000) >>> 0 & 0xff, 0); // transparent corner
+  assert.equal(overlay.getPixelColor(1900, 20) >>> 0 & 0xff, 0); // transparent top-right corner
   const framed = await Jimp.read(
     await renderTopicFrame(buf, { label: 'Main Street USA', category: 'theme-parks' })
   );
@@ -157,6 +182,15 @@ test('topic scenes carry short burned-in caption chunks', () => {
   assert.match(captions.join(' '), /Nomad Lounge/i);
   assert.deepEqual(splitCaptionChunks('one two three four five six', 2).map((part) => part.split(/\s+/).length), [3, 3]);
   assert.deepEqual(wrapWords('The Nomad Lounge deal is the one that stands out to me just because it is so specific.', 44, 2).length, 2);
+  // Long speech is kept in full (no 18-word truncate) and split into timed beats.
+  const long = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
+  const chunks = splitCaptionChunks(long, 2);
+  assert.equal(chunks.join(' ').split(/\s+/).length, 40);
+  const beats = captionBeatsFromSpeech(chunks[0], 20);
+  assert.ok(beats.length >= 2, 'still speech should advance across multiple caption beats');
+  assert.equal(beats[0].start, 0);
+  assert.equal(beats[beats.length - 1].end, 20);
+  assert.ok(plan.scenes.filter((s) => s.kind === 'topic').every((s) => Array.isArray(s.captionBeats) && s.captionBeats.length >= 1));
 });
 
 test('cover frame keeps full square artwork over a blurred fill', async () => {
@@ -176,6 +210,8 @@ test('topic frames burn header and caption without AI illustration badge', async
   const { Jimp } = require('jimp');
   const source = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoCards.js'), 'utf8');
   assert.match(source, /AI badge intentionally omitted/);
+  assert.match(source, /captionPlate/);
+  assert.match(source, /white64/);
   const photo = new Jimp({ width: 1280, height: 720, color: 0x226688ff });
   const framed = await renderTopicFrame(await photo.getBuffer('image/png'), {
     label: '$49 Nomad Lounge fall offer',
@@ -187,6 +223,10 @@ test('topic frames burn header and caption without AI illustration badge', async
   assert.equal(image.height, 1080);
   // Header plate is a dark overlay, not the photo teal.
   assert.notEqual(image.getPixelColor(80, 60), 0x226688ff);
+  // Caption plate near the bottom is dark (not the bright photo teal).
+  const captionPixel = image.getPixelColor(960, 1000);
+  assert.notEqual(captionPixel, 0x226688ff);
+  assert.ok((captionPixel >>> 24) < 40, 'caption plate should be near-black');
 });
 
 test('agenda card matches the first-episode menu layout', async () => {

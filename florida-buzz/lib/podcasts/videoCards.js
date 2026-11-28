@@ -16,6 +16,8 @@ const COLORS = {
   sand: 0xf5efe3ff,
   ink: 0x0b1f33ee,
   inkSoft: 0x00000099,
+  // Near-opaque caption plate so white text never blends into bright park stills.
+  captionPlate: 0x000000d9,
 };
 const COVER_INTRO_CAPTION = 'Welcome aboard. Your next stop, the Florida Buzz Disney Podcast.';
 
@@ -145,30 +147,14 @@ async function fitCoverFrame(coverBuffer, { caption = COVER_INTRO_CAPTION } = {}
   const y = Math.max(0, Math.round((HEIGHT - fitted.height) / 2));
   frame.composite(fitted, x, y);
 
-  const captionLines = wrapWords(caption, 52, 2);
-  if (captionLines.length) {
-    const captionWidth = 1400;
-    const captionHeight = 28 + captionLines.length * 44;
-    const captionX = Math.round((WIDTH - captionWidth) / 2);
-    const captionY = HEIGHT - 150 - captionHeight;
-    frame.composite(rectangle(captionWidth, captionHeight, COLORS.inkSoft), captionX, captionY);
-    captionLines.forEach((line, index) => {
-      frame.print({
-        font: f.white32,
-        x: captionX + 24,
-        y: captionY + 18 + index * 44,
-        text: { text: line, alignmentX: HorizontalAlign.CENTER },
-        maxWidth: captionWidth - 48,
-      });
-    });
-  }
+  await paintCaptionPlate(frame, caption, f);
 
   return frame.getBuffer('image/png');
 }
 
 /**
- * Topic still overlays matching the first published YouTube episode:
- * gold category eyebrow, white title, caption with soft shadow (no heavy plate).
+ * Topic still overlays: gold category eyebrow, white title, large captions
+ * on a dark plate so they stay readable over bright park photos.
  */
 function fillCircle(image, cx, cy, radius, color) {
   const r = Math.max(1, Math.round(radius));
@@ -197,9 +183,46 @@ async function renderTopicBackground(imageBuffer) {
   return photo.getBuffer('image/png');
 }
 
+/** Draw large white captions on a dark plate near the bottom of a transparent canvas. */
+async function paintCaptionPlate(image, caption, fontsBundle) {
+  const captionLines = wrapWords(caption, 36, 3);
+  if (!captionLines.length) return null;
+
+  const lineHeight = 72;
+  const padX = 40;
+  const padY = 28;
+  const captionWidth = 1680;
+  const captionHeight = padY * 2 + captionLines.length * lineHeight;
+  const captionX = Math.round((WIDTH - captionWidth) / 2);
+  const captionY = HEIGHT - 56 - captionHeight;
+  image.composite(rectangle(captionWidth, captionHeight, COLORS.captionPlate), captionX, captionY);
+  captionLines.forEach((line, index) => {
+    image.print({
+      font: fontsBundle.white64,
+      x: captionX + padX,
+      y: captionY + padY + index * lineHeight,
+      text: { text: line, alignmentX: HorizontalAlign.CENTER },
+      maxWidth: captionWidth - padX * 2,
+    });
+  });
+  return { captionX, captionY, captionWidth, captionHeight };
+}
+
 /**
- * Transparent 1920×1080 PNG with the fixed subject box + caption.
+ * Transparent 1920×1080 PNG with only the bottom caption plate (for timed beats).
+ * Header chrome stays on a separate always-on overlay.
+ */
+async function renderCaptionOverlay(caption = '') {
+  const f = await fonts();
+  const image = new Jimp({ width: WIDTH, height: HEIGHT, color: 0x00000000 });
+  await paintCaptionPlate(image, caption, f);
+  return image.getBuffer('image/png');
+}
+
+/**
+ * Transparent 1920×1080 PNG with the fixed subject box + optional caption.
  * Composited after the pan so chrome stays pinned while the photo moves.
+ * Pass caption:'' when timed caption overlays will be layered separately.
  */
 async function renderTopicOverlay({ label, category, caption, aiLabel = false } = {}) {
   const f = await fonts();
@@ -216,28 +239,7 @@ async function renderTopicOverlay({ label, category, caption, aiLabel = false } 
     image.print({ font: f.white32, x: 72, y: 100 + index * 46, text: line, maxWidth: headerWidth - 56 });
   });
 
-  const captionLines = wrapWords(caption, 48, 2);
-  if (captionLines.length) {
-    const captionY = HEIGHT - 140;
-    captionLines.forEach((line, index) => {
-      const y = captionY + index * 44;
-      // Soft drop shadow like the first episode (no opaque caption plate).
-      image.print({
-        font: f.black32,
-        x: 2,
-        y: y + 2,
-        text: { text: line, alignmentX: HorizontalAlign.CENTER },
-        maxWidth: WIDTH - 80,
-      });
-      image.print({
-        font: f.white32,
-        x: 0,
-        y,
-        text: { text: line, alignmentX: HorizontalAlign.CENTER },
-        maxWidth: WIDTH - 80,
-      });
-    });
-  }
+  await paintCaptionPlate(image, caption, f);
 
   // AI badge intentionally omitted — illustrations are obvious; badge was distracting.
   void aiLabel;
@@ -385,6 +387,7 @@ module.exports = {
   fitCoverFrame,
   renderAgendaCard,
   renderBrandCard,
+  renderCaptionOverlay,
   renderThumbnailFrame,
   renderTopicBackground,
   renderTopicCard,

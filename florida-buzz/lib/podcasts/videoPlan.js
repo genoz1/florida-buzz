@@ -130,19 +130,23 @@ function buildScenePlan({
     const prompts = Array.isArray(segment.prompts) ? segment.prompts.filter(Boolean) : [];
     const count = Math.max(1, Math.min(3, Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC, prompts.length || DEFAULT_IMAGES_PER_TOPIC));
     const captionChunks = splitCaptionChunks(plainSpeech(segment.text), count);
+    const stillDuration = segment.durationSeconds / count;
     for (let i = 0; i < count; i += 1) {
       const prompt =
         prompts[i] ||
         `Cinematic photorealistic editorial travel photograph of ${segment.title} at Walt Disney World, ` +
           `immersive eye-level view, bright Florida daylight, strong foreground subject, no text or logos`;
+      const caption = captionChunks[i] || '';
+      const captionBeats = captionBeatsFromSpeech(caption, stillDuration);
       scenes.push({
         kind: 'topic',
-        durationSeconds: segment.durationSeconds / count,
+        durationSeconds: stillDuration,
         label: segment.title,
         description: segment.description || '',
         category: segment.category,
         prompt,
-        caption: captionChunks[i] || '',
+        caption,
+        captionBeats,
         imageIndex: i,
         visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: i }),
         segmentSlug: segment.slug,
@@ -155,23 +159,71 @@ function buildScenePlan({
   return { scenes, topics: timed.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug)) };
 }
 
-/** Split spoken story text across stills so each frame can burn a short caption. */
+/** Split spoken story text across stills — keep every word (no truncate). */
 function splitCaptionChunks(speech, count = 2) {
   const words = plainSpeech(speech).split(/\s+/).filter(Boolean);
   const parts = Math.max(1, Number(count) || 1);
   if (!words.length) return Array.from({ length: parts }, () => '');
   const size = Math.ceil(words.length / parts);
-  return Array.from({ length: parts }, (_, index) => {
-    const slice = words.slice(index * size, index * size + size);
-    // Keep captions short like the first YouTube video (~12–18 words).
-    return slice.slice(0, 18).join(' ');
+  return Array.from({ length: parts }, (_, index) =>
+    words.slice(index * size, index * size + size).join(' ')
+  );
+}
+
+/**
+ * Timed caption beats so on-screen text advances with spoken words
+ * instead of freezing one long line for the whole still.
+ */
+function captionBeatsFromSpeech(speech, durationSeconds, {
+  maxWordsPerBeat = 8,
+  maxCharsPerBeat = 42,
+  minBeatSeconds = 1.1,
+} = {}) {
+  const duration = Math.max(0.8, Number(durationSeconds) || 1);
+  const words = plainSpeech(speech).split(/\s+/).filter(Boolean);
+  if (!words.length) return [{ text: '', start: 0, end: duration }];
+
+  const texts = [];
+  let cur = [];
+  const flush = () => {
+    if (!cur.length) return;
+    texts.push(cur.join(' '));
+    cur = [];
+  };
+  for (const word of words) {
+    const next = cur.length ? `${cur.join(' ')} ${word}` : word;
+    if (cur.length && (cur.length >= maxWordsPerBeat || next.length > maxCharsPerBeat)) {
+      flush();
+      cur = [word];
+    } else {
+      cur.push(word);
+    }
+  }
+  flush();
+
+  const weights = texts.map((text) => Math.max(1, text.split(/\s+/).length));
+  const weightSum = weights.reduce((sum, w) => sum + w, 0);
+  let t = 0;
+  const beats = texts.map((text, index) => {
+    const start = t;
+    let end = index === texts.length - 1
+      ? duration
+      : Math.min(duration, t + (weights[index] / weightSum) * duration);
+    if (index < texts.length - 1 && end - start < minBeatSeconds) {
+      end = Math.min(duration, start + minBeatSeconds);
+    }
+    t = end;
+    return { text, start, end };
   });
+  if (beats.length) beats[beats.length - 1].end = duration;
+  return beats;
 }
 
 module.exports = {
   DEFAULT_IMAGES_PER_TOPIC,
   allocateDurations,
   buildScenePlan,
+  captionBeatsFromSpeech,
   cleanTitle,
   parseMarkedSegments,
   plainSpeech,

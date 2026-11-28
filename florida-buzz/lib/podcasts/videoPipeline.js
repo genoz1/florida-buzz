@@ -26,6 +26,7 @@ const {
   fitCoverFrame,
   renderAgendaCard,
   renderBrandCard,
+  renderCaptionOverlay,
   renderThumbnailFrame,
   renderTopicBackground,
   renderTopicOverlay,
@@ -121,6 +122,33 @@ function topicMotionOverlayFilter({ durationSeconds, sceneIndex = 0 } = {}) {
     `[bg][1:v]overlay=0:0:format=auto,` +
     `fade=t=in:st=0:d=0.25,fade=t=out:st=${fadeOut}:d=0.35`
   );
+}
+
+/**
+ * Pan photo (0) + always-on header chrome (1) + timed caption plates (2..N).
+ * Caption inputs use enable=between so text advances with the spoken beats.
+ */
+function topicMotionTimedCaptionFilter({ durationSeconds, sceneIndex = 0, captionBeats = [] } = {}) {
+  const duration = Math.max(0.8, Number(durationSeconds) || 1);
+  const fadeOut = Math.max(0, duration - 0.35).toFixed(3);
+  const pan = topicPanChain({ durationSeconds: duration, sceneIndex });
+  const beats = Array.isArray(captionBeats) ? captionBeats.filter((b) => String(b?.text || '').trim()) : [];
+  if (!beats.length) {
+    return topicMotionOverlayFilter({ durationSeconds: duration, sceneIndex });
+  }
+
+  let filter = `[0:v]${pan}[bg];[bg][1:v]overlay=0:0:format=auto[h]`;
+  let last = 'h';
+  beats.forEach((beat, index) => {
+    const inputIdx = index + 2;
+    const start = Math.max(0, Number(beat.start) || 0).toFixed(3);
+    const end = Math.min(duration, Math.max(Number(beat.end) || duration, Number(beat.start) || 0)).toFixed(3);
+    const out = index === beats.length - 1 ? 'vout' : `c${index}`;
+    filter += `;[${last}][${inputIdx}:v]overlay=0:0:enable='between(t\\,${start}\\,${end})':format=auto[${out}]`;
+    last = out;
+  });
+  filter += `;[${last}]fade=t=in:st=0:d=0.25,fade=t=out:st=${fadeOut}:d=0.35[v]`;
+  return filter;
 }
 
 function stationaryFilter(durationSeconds) {
@@ -944,13 +972,20 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
             err.code = 'STILLS_INCOMPLETE';
             throw err;
           }
-          // Pan the photo only; pin subject box + caption via a transparent overlay.
+          // Pan the photo; pin header chrome; advance caption plates with speech beats.
+          const captionBeats = Array.isArray(scene.captionBeats) && scene.captionBeats.length
+            ? scene.captionBeats
+            : [{ text: scene.caption || '', start: 0, end: duration }];
+          const timedBeats = captionBeats.filter((beat) => String(beat?.text || '').trim());
+          const useTimedCaptions = timedBeats.length > 1;
+
           const [background, overlay] = await Promise.all([
             renderTopicBackground(still.buffer),
             renderTopicOverlay({
               label: scene.label,
               category: scene.category,
-              caption: scene.caption,
+              // Header-only when timed plates will cycle; otherwise burn one caption in.
+              caption: useTimedCaptions ? '' : (timedBeats[0]?.text || scene.caption || ''),
               aiLabel: false,
             }),
           ]);
@@ -958,22 +993,46 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
             fs.promises.writeFile(imagePath, background),
             fs.promises.writeFile(overlayPath, overlay),
           ]);
+
+          const ffmpegInputs = ['-loop', '1', '-i', imagePath, '-loop', '1', '-i', overlayPath];
+          if (useTimedCaptions) {
+            for (let beatIndex = 0; beatIndex < timedBeats.length; beatIndex += 1) {
+              const captionPath = path.join(
+                workDir,
+                `caption-${String(i).padStart(3, '0')}-${String(beatIndex).padStart(2, '0')}.png`
+              );
+              await fs.promises.writeFile(captionPath, await renderCaptionOverlay(timedBeats[beatIndex].text));
+              ffmpegInputs.push('-loop', '1', '-i', captionPath);
+            }
+          }
+
           if (!thumbnailBuffer) {
             thumbnailBuffer = await renderThumbnailFrame(still.buffer, {
               label: scene.label,
               category: scene.category,
             });
           }
-          await runFfmpeg([
-            '-loop', '1', '-i', imagePath,
-            '-loop', '1', '-i', overlayPath,
-            '-filter_complex', topicMotionOverlayFilter({
+          const filterComplex = useTimedCaptions
+            ? topicMotionTimedCaptionFilter({
               durationSeconds: duration,
               sceneIndex: topicMotionIndex++,
-            }),
+              captionBeats: timedBeats,
+            })
+            : topicMotionOverlayFilter({
+              durationSeconds: duration,
+              sceneIndex: topicMotionIndex++,
+            });
+          const ffmpegArgs = [
+            ...ffmpegInputs,
+            '-filter_complex', filterComplex,
             '-t', duration.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-            '-pix_fmt', 'yuv420p', '-r', '30', clipPath,
-          ]);
+            '-pix_fmt', 'yuv420p', '-r', '30',
+          ];
+          if (useTimedCaptions) {
+            ffmpegArgs.push('-map', '[v]');
+          }
+          ffmpegArgs.push(clipPath);
+          await runFfmpeg(ffmpegArgs);
         } else {
           const imageBuffer =
             scene.kind === 'agenda'
@@ -1159,6 +1218,7 @@ module.exports = {
   stripHtml,
   topicMotionFilter,
   topicMotionOverlayFilter,
+  topicMotionTimedCaptionFilter,
   topicPanChain,
   stationaryFilter,
   broadenVisualPrompt,
