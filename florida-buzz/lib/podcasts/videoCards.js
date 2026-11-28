@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { HorizontalAlign, Jimp, loadFont, measureText, intToRGBA, rgbaToInt } = require('jimp');
 
@@ -20,6 +21,8 @@ const COLORS = {
   captionPlate: 0x000000d9,
 };
 const COVER_INTRO_CAPTION = 'Welcome aboard. Your next stop, the Florida Buzz Disney Podcast.';
+/** Polished mid/close Like & Subscribe card used on YouTube brand beats. */
+const LIKE_SUBSCRIBE_CARD_PATH = path.join(__dirname, '../../public/images/youtube-like-subscribe.png');
 
 function fontPath(size, color) {
   const pluginRoot = path.resolve(path.dirname(require.resolve('@jimp/plugin-print')), '../..');
@@ -321,10 +324,27 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
   return image.getBuffer('image/png');
 }
 
-async function renderBrandCard({ coverBuffer, label, cta = 'Like & Subscribe' }) {
+/**
+ * Mid/close YouTube brand beat: prefer the polished Like & Subscribe still
+ * (castle fireworks + LIKE / SUBSCRIBE / TheFloridaBuzz.com). Falls back to a
+ * simple cover card if the asset is missing.
+ */
+async function renderBrandCard({ coverBuffer, label, cta = 'Like & Subscribe' } = {}) {
+  try {
+    if (fs.existsSync(LIKE_SUBSCRIBE_CARD_PATH)) {
+      const card = await Jimp.read(LIKE_SUBSCRIBE_CARD_PATH);
+      card.cover({ w: WIDTH, h: HEIGHT });
+      return card.getBuffer('image/png');
+    }
+  } catch (err) {
+    console.warn(`[podcasts] Like & Subscribe card missing/unreadable (${err.message}); using cover fallback`);
+  }
+
   const f = await fonts();
   const image = rectangle(WIDTH, HEIGHT, COLORS.teal);
-  image.composite(await coverPanel(coverBuffer), 580, 80);
+  if (coverBuffer) {
+    image.composite(await coverPanel(coverBuffer), 580, 80);
+  }
   image.composite(rectangle(1200, 160, COLORS.deep), 360, 820);
   image.print({
     font: f.white32,
@@ -382,6 +402,7 @@ async function renderThumbnailFrame(imageBuffer, { label, category } = {}) {
 module.exports = {
   COVER_INTRO_CAPTION,
   HEIGHT,
+  LIKE_SUBSCRIBE_CARD_PATH,
   WIDTH,
   eyebrowFromCategory,
   fitCoverFrame,

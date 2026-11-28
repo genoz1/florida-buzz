@@ -193,6 +193,18 @@ test('topic scenes carry short burned-in caption chunks', () => {
   assert.ok(plan.scenes.filter((s) => s.kind === 'topic').every((s) => Array.isArray(s.captionBeats) && s.captionBeats.length >= 1));
 });
 
+test('brand card uses the polished Like & Subscribe still', async () => {
+  const { Jimp } = require('jimp');
+  const { renderBrandCard, LIKE_SUBSCRIBE_CARD_PATH } = require('../lib/podcasts/videoCards');
+  assert.ok(fs.existsSync(LIKE_SUBSCRIBE_CARD_PATH), 'youtube-like-subscribe.png must ship with the app');
+  const buffer = await renderBrandCard({ label: 'Florida Buzz Disney Podcast', cta: 'Like & Subscribe' });
+  const frame = await Jimp.read(buffer);
+  assert.equal(frame.width, 1920);
+  assert.equal(frame.height, 1080);
+  // Not the flat teal fallback fill used by the old cover-based card.
+  assert.notEqual(frame.getPixelColor(40, 40), 0x0e3b43ff);
+});
+
 test('cover frame keeps full square artwork over a blurred fill', async () => {
   const { Jimp } = require('jimp');
   const square = new Jimp({ width: 800, height: 800, color: 0xff6452ff });
