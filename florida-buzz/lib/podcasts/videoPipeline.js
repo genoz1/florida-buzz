@@ -1058,28 +1058,12 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       const silentVideo = path.join(workDir, 'silent.mp4');
       await runFfmpeg(['-f', 'concat', '-safe', '0', '-i', concatList, '-c', 'copy', silentVideo]);
       const outputPath = path.join(workDir, 'florida-buzz-podcast.mp4');
-      // End CTA is longer than the spoken audio — pad silence so the final
-      // Like & Subscribe card is not cut off by -shortest.
-      const endCtaPad = plan.scenes
-        .filter((scene) => scene.segmentSlug === 'end-cta')
-        .reduce((sum, scene) => sum + Math.max(0, Number(scene.durationSeconds) || 0), 0);
-      if (endCtaPad > 0.05) {
-        await runFfmpeg([
-          '-i', silentVideo,
-          '-i', audioPath,
-          '-filter_complex', `[1:a]apad=pad_dur=${endCtaPad.toFixed(3)}[a]`,
-          '-map', '0:v:0', '-map', '[a]',
-          '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
-          '-shortest', '-movflags', '+faststart', outputPath,
-        ]);
-      } else {
-        await runFfmpeg([
-          '-i', silentVideo, '-i', audioPath,
-          '-map', '0:v:0', '-map', '1:a:0',
-          '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
-          '-shortest', '-movflags', '+faststart', outputPath,
-        ]);
-      }
+      await runFfmpeg([
+        '-i', silentVideo, '-i', audioPath,
+        '-map', '0:v:0', '-map', '1:a:0',
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+        '-shortest', '-movflags', '+faststart', outputPath,
+      ]);
       return { outputPath, workDir, plan, thumbnailBuffer };
     } catch (error) {
       await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});

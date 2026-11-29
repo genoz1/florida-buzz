@@ -21,7 +21,10 @@ const COLORS = {
   captionPlate: 0x000000d9,
 };
 const COVER_INTRO_CAPTION = 'Welcome aboard. Your next stop, the Florida Buzz Disney Podcast.';
-/** Polished mid/close Like & Subscribe card used on YouTube brand beats. */
+/**
+ * Polished Like & Subscribe still — replaces the old teal cover end/mid brand card
+ * on YouTube midroll + close beats.
+ */
 const LIKE_SUBSCRIBE_CARD_PATH = path.join(__dirname, '../../public/images/youtube-like-subscribe.png');
 
 function fontPath(size, color) {
