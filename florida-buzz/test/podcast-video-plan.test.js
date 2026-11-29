@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const {
   buildScenePlan,
   captionBeatsFromSpeech,
+  END_CTA_SECONDS,
   parseMarkedSegments,
   splitCaptionChunks,
   splitNamedOpen,
@@ -62,6 +63,11 @@ test('limits story visuals to two reusable images by default', () => {
   assert.equal(plan.scenes.filter((scene) => scene.kind === 'cover').length, 1);
   assert.ok(plan.scenes[0].durationSeconds > 8.3);
   assert.equal(plan.scenes.some((scene) => scene.kind === 'agenda'), true);
+  const endCta = plan.scenes[plan.scenes.length - 1];
+  assert.equal(endCta.kind, 'brand');
+  assert.equal(endCta.segmentSlug, 'end-cta');
+  assert.equal(endCta.durationSeconds, END_CTA_SECONDS);
+  assert.equal(plan.scenes.filter((scene) => scene.segmentSlug === 'end-cta').length, 1);
 });
 
 test('uses the photorealistic podcast YouTube style for broaden prompts', () => {
@@ -95,6 +101,8 @@ test('topic stills use 2x work-res continuous pan; no zoompan breathing', () => 
   assert.match(source, /topicMotionOverlayFilter/);
   assert.match(source, /topicMotionTimedCaptionFilter/);
   assert.match(source, /renderCaptionOverlay/);
+  assert.match(source, /apad=pad_dur/);
+  assert.match(source, /end-cta/);
   assert.match(source, /probeMp3DurationSec/);
   assert.match(source, /resolveVideoTotalSeconds/);
 });
@@ -164,8 +172,12 @@ test('YouTube scene timing uses probed audio when episode duration is missing', 
   const collapsed = buildScenePlan({ scriptText: SCRIPT, totalSeconds: null, bumperSeconds: 8.3 });
   const synced = buildScenePlan({ scriptText: SCRIPT, totalSeconds: 720, bumperSeconds: 8.3 });
   const sum = (plan) => plan.scenes.reduce((total, scene) => total + scene.durationSeconds, 0);
-  assert.ok(sum(collapsed) < 30, 'null duration must not be treated as a full episode');
-  assert.ok(Math.abs(sum(synced) - 720) < 0.01);
+  const spokenSum = (plan) => plan.scenes
+    .filter((scene) => scene.segmentSlug !== 'end-cta')
+    .reduce((total, scene) => total + scene.durationSeconds, 0);
+  assert.ok(sum(collapsed) < 30 + END_CTA_SECONDS, 'null duration must not be treated as a full episode');
+  assert.ok(Math.abs(spokenSum(synced) - 720) < 0.01);
+  assert.ok(Math.abs(sum(synced) - (720 + END_CTA_SECONDS)) < 0.01);
 });
 
 test('topic scenes carry short burned-in caption chunks', () => {

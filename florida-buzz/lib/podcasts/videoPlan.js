@@ -5,6 +5,8 @@ const { SEGMENT_MARKER_RE, formatScriptForTts } = require('./script');
 
 const AUDIO_TAG_RE = /\[[a-z][a-z0-9 ,'-]{0,40}\]/gi;
 const DEFAULT_IMAGES_PER_TOPIC = 2;
+/** Extra Like & Subscribe hold after the spoken close so the CTA lands at the end. */
+const END_CTA_SECONDS = 6;
 
 function plainSpeech(value) {
   return formatScriptForTts(String(value || ''), { keepSpeakerPrefix: false })
@@ -156,6 +158,16 @@ function buildScenePlan({
   if (coverSeconds > 0) {
     scenes.unshift({ kind: 'cover', durationSeconds: coverSeconds, label: 'Florida Buzz intro' });
   }
+  // Always finish on the polished Like & Subscribe card (beyond timed close speech).
+  const last = scenes[scenes.length - 1];
+  if (!(last && last.kind === 'brand' && last.segmentSlug === 'end-cta')) {
+    scenes.push({
+      kind: 'brand',
+      durationSeconds: END_CTA_SECONDS,
+      label: 'Like & Subscribe',
+      segmentSlug: 'end-cta',
+    });
+  }
   return { scenes, topics: timed.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug)) };
 }
 
@@ -221,6 +233,7 @@ function captionBeatsFromSpeech(speech, durationSeconds, {
 
 module.exports = {
   DEFAULT_IMAGES_PER_TOPIC,
+  END_CTA_SECONDS,
   allocateDurations,
   buildScenePlan,
   captionBeatsFromSpeech,
