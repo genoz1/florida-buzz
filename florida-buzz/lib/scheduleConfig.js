@@ -52,6 +52,14 @@ function getScheduleFlags(env = process.env) {
       'SUPABASE_URL',
       'SUPABASE_SERVICE_KEY',
     ]),
+    // Extra IG / Threads / Pinterest posts from recent photo articles.
+    // Keeps non-Facebook channels busier without changing FB cadence.
+    socialChannelBoost: hasRequiredConfig(env, ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY'])
+      && (
+        hasRequiredConfig(env, ['INSTAGRAM_USER_ID', 'INSTAGRAM_ACCESS_TOKEN'])
+        || hasRequiredConfig(env, ['THREADS_USER_ID', 'THREADS_ACCESS_TOKEN'])
+        || hasRequiredConfig(env, ['PINTEREST_ACCESS_TOKEN', 'PINTEREST_BOARD_ID'])
+      ),
   };
 }
 

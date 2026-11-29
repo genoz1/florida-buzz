@@ -2,6 +2,7 @@ require('dotenv').config();
 const { supabase } = require('../lib/supabase');
 const { postToFacebookPage } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
+const { crossPostToOtherChannels, brandSocialImageUrl } = require('../lib/crossPostSocial');
 
 const DRY_RUN = process.env.DRY_RUN === 'true';
 const SITE_URL = process.env.SITE_URL || 'https://thefloridabuzz.com';
@@ -33,24 +34,42 @@ async function getRandomGuide() {
 
 async function buildPost(type) {
   if (type === 'brand') {
-    return { message: pickRandom(BRAND_MESSAGES), link: SITE_URL };
+    return {
+      message: pickRandom(BRAND_MESSAGES),
+      link: SITE_URL,
+      imageUrl: brandSocialImageUrl(SITE_URL),
+      slug: null,
+      title: 'Florida Buzz',
+      category: 'theme-parks',
+    };
   }
 
   if (type === 'newsletter') {
-    return { message: pickRandom(NEWSLETTER_MESSAGES), link: `${SITE_URL}/#newsletter` };
+    return {
+      message: pickRandom(NEWSLETTER_MESSAGES),
+      link: `${SITE_URL}/#newsletter`,
+      imageUrl: brandSocialImageUrl(SITE_URL),
+      slug: null,
+      title: 'Florida Buzz newsletter',
+      category: 'florida-living',
+    };
   }
 
   if (type === 'guide') {
     const guide = await getRandomGuide();
     if (!guide) {
       console.log('  [skip] No guides available yet — falling back to a brand post.');
-      return { message: pickRandom(BRAND_MESSAGES), link: SITE_URL };
+      return buildPost('brand');
     }
     const guideUrl = `${SITE_URL}/article/${guide.slug}`;
     return {
       message: `📖 Guide: ${guide.title}\n${guide.dek}\nRead the full guide: ${guideUrl}`,
-      // URL is also inline in the message; pass link for the Facebook preview card.
       link: guideUrl,
+      imageUrl: guide.image_url || brandSocialImageUrl(SITE_URL),
+      slug: guide.slug,
+      title: guide.title,
+      category: guide.category || 'theme-parks',
+      fbCaption: guide.fb_caption || guide.dek || guide.title,
     };
   }
 
@@ -69,31 +88,47 @@ async function run() {
 
   console.log(`Post type this run: ${type}`);
 
-  const feedGate = isNonArticleFacebookAllowed();
-  if (!feedGate.ok) {
-    console.log(`  [skip] Facebook promo: ${feedGate.reason} — ${feedGate.detail}`);
-    console.log('\n=== Run complete ===');
-    return;
-  }
-
   const post = await buildPost(type);
   if (!post) {
     console.error('  [error] Could not build a post for this rotation slot.');
     return;
   }
 
-  const ok = await postToFacebookPage({
-    message: post.message,
-    link: post.link,
+  const feedGate = isNonArticleFacebookAllowed();
+  if (!feedGate.ok) {
+    console.log(`  [skip] Facebook promo: ${feedGate.reason} — ${feedGate.detail}`);
+  } else {
+    const ok = await postToFacebookPage({
+      message: post.message,
+      link: post.link,
+      imageUrl: post.imageUrl,
+      dryRun: DRY_RUN,
+      linkPlacement: 'caption',
+    });
+    console.log(ok ? '  Facebook: posted.' : '  Facebook: failed or skipped.');
+  }
+
+  // Instagram / Threads / Pinterest — same promo copy, always attempted so
+  // non-Facebook channels keep pace even when the FB feed gate skips.
+  await crossPostToOtherChannels({
+    slug: post.slug,
+    title: post.title,
+    category: post.category,
+    fbCaption: post.fbCaption || post.message,
+    imageUrl: post.imageUrl,
+    instagramCaption: post.message,
+    threadsText: post.message,
     dryRun: DRY_RUN,
-    linkPlacement: 'caption',
   });
-  console.log(ok ? '  Posted successfully.' : '  Post failed or was skipped — see above.');
 
   console.log('\n=== Run complete ===');
 }
 
-run().catch((err) => {
-  console.error('Fatal error in promo-post run:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  run().catch((err) => {
+    console.error('Fatal error in promo-post run:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { run, buildPost };

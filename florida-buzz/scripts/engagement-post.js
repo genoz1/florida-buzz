@@ -5,6 +5,7 @@ const { engagementPost: engagementPostSchema } = require('../lib/aiSchemas');
 const { validateEngagementPost } = require('../lib/contentValidation');
 const { postToFacebookPage } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
+const { crossPostToOtherChannels, brandSocialImageUrl } = require('../lib/crossPostSocial');
 
 const DRY_RUN = process.env.DRY_RUN === 'true';
 
@@ -72,13 +73,6 @@ async function run() {
   console.log(`=== Engagement post — ${new Date().toISOString()} ===`);
   if (DRY_RUN) console.log('DRY RUN: nothing will be posted or saved.\n');
 
-  const feedGate = isNonArticleFacebookAllowed();
-  if (!feedGate.ok) {
-    console.log(`  [skip] Facebook engagement: ${feedGate.reason} — ${feedGate.detail}`);
-    console.log('\n=== Run complete ===');
-    return;
-  }
-
   const recentTopics = await getRecentTopics();
   console.log(`Avoiding ${recentTopics.length} recently used topic(s).`);
 
@@ -100,16 +94,35 @@ async function run() {
   const messageWithLink = post.message.includes(siteUrl)
     ? post.message
     : `${post.message}\n\nMore Florida news: ${siteUrl}`;
-  const ok = await postToFacebookPage({
-    message: messageWithLink,
-    link: siteUrl,
-    dryRun: DRY_RUN,
-    linkPlacement: 'caption',
-    linkCommentKind: 'article',
-  });
-  console.log(ok ? '  Posted successfully.' : '  Post failed or was skipped — see above.');
 
-  if (!DRY_RUN && ok && supabase) {
+  const feedGate = isNonArticleFacebookAllowed();
+  if (!feedGate.ok) {
+    console.log(`  [skip] Facebook engagement: ${feedGate.reason} — ${feedGate.detail}`);
+  } else {
+    const facebookOk = await postToFacebookPage({
+      message: messageWithLink,
+      link: siteUrl,
+      imageUrl: brandSocialImageUrl(siteUrl),
+      dryRun: DRY_RUN,
+      linkPlacement: 'caption',
+      linkCommentKind: 'article',
+    });
+    console.log(facebookOk ? '  Facebook: posted.' : '  Facebook: failed or skipped.');
+  }
+
+  // Reaction posts also work well on Instagram + Threads (skip Pinterest).
+  await crossPostToOtherChannels({
+    title: post.topic,
+    fbCaption: messageWithLink,
+    imageUrl: brandSocialImageUrl(siteUrl),
+    instagramCaption: messageWithLink,
+    threadsText: messageWithLink,
+    dryRun: DRY_RUN,
+    platforms: ['instagram', 'threads'],
+  });
+
+  // Always record the topic so cooldown works even when Facebook was gated.
+  if (!DRY_RUN && supabase) {
     const { error } = await supabase.from('engagement_posts').insert({
       topic: post.topic,
       message: messageWithLink,

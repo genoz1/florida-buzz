@@ -13,6 +13,7 @@ const {
   markFacebookFeedResolved,
 } = require('../lib/facebookFeedQueue');
 const { normalizePinCopy, toFacebookFeedCaption } = require('../lib/socialCopy');
+const { crossPostToOtherChannels } = require('../lib/crossPostSocial');
 const { notifyIndexNow } = require('../lib/indexnow');
 const { createArticlesQuery } = require('../lib/articlesQuery');
 const { appendGuideSources } = require('../lib/guideSources');
@@ -640,6 +641,17 @@ async function run() {
     imageUrl,
     category,
     title: guide.title,
+  });
+
+  // Instagram + Threads on every guide (Pinterest already posted above).
+  await crossPostToOtherChannels({
+    slug,
+    title: guide.title,
+    category,
+    fbCaption: guide.fb_caption,
+    imageUrl,
+    dryRun: DRY_RUN,
+    platforms: ['instagram', 'threads'],
   });
 
   console.log('\n=== Run complete ===');

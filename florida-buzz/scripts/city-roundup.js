@@ -6,6 +6,7 @@ const { validateRoundup } = require('../lib/contentValidation');
 const { generateArticleImage } = require('../lib/imageGen');
 const { postToFacebookPage } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
+const { crossPostToOtherChannels } = require('../lib/crossPostSocial');
 const { notifyIndexNow } = require('../lib/indexnow');
 
 const DRY_RUN = process.env.DRY_RUN === 'true';
@@ -232,23 +233,32 @@ async function run() {
       await notifyIndexNow(`${SITE_URL}/article/${slug}`);
     }
 
-    const feedGate = isNonArticleFacebookAllowed();
-    if (!feedGate.ok) {
-      console.log(`  [skip] Facebook city roundup: ${feedGate.reason} — ${feedGate.detail}`);
-      continue;
-    }
-
     if (postCount > 0) {
       console.log(`  Waiting ${ROUNDUP_POST_DELAY_MINUTES} minute(s) before the next city's post...`);
       await sleep(ROUNDUP_POST_DELAY_MINUTES * 60 * 1000);
     }
 
-    const ok = await postToFacebookPage({
-      message: roundup.fb_caption,
-      link: `${SITE_URL}/article/${slug}`,
+    const feedGate = isNonArticleFacebookAllowed();
+    if (!feedGate.ok) {
+      console.log(`  [skip] Facebook city roundup: ${feedGate.reason} — ${feedGate.detail}`);
+    } else {
+      const ok = await postToFacebookPage({
+        message: roundup.fb_caption,
+        link: `${SITE_URL}/article/${slug}`,
+        imageUrl,
+        dryRun: DRY_RUN,
+      });
+      console.log(ok ? '  Facebook: posted.' : '  Facebook: failed or skipped.');
+    }
+
+    await crossPostToOtherChannels({
+      slug,
+      title: roundup.title,
+      category: 'events',
+      fbCaption: roundup.fb_caption,
+      imageUrl,
       dryRun: DRY_RUN,
     });
-    console.log(ok ? '  Posted successfully.' : '  Post failed or was skipped — see above.');
     postCount += 1;
   }
 

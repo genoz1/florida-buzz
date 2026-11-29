@@ -128,6 +128,20 @@ test('Facebook feed drain is on whenever FB + Supabase credentials exist', () =>
   }).facebookFeedDrain, true);
 });
 
+test('social channel boost turns on with Supabase plus any non-Facebook publisher', () => {
+  assert.equal(getScheduleFlags({}).socialChannelBoost, false);
+  assert.equal(getScheduleFlags({
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SERVICE_KEY: 'configured',
+  }).socialChannelBoost, false);
+  assert.equal(getScheduleFlags({
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SERVICE_KEY: 'configured',
+    INSTAGRAM_USER_ID: 'ig',
+    INSTAGRAM_ACCESS_TOKEN: 'token',
+  }).socialChannelBoost, true);
+});
+
 test('Facebook feed drain crons cover ~15 minute daytime slots without automate hours', () => {
   assert.equal(FACEBOOK_FEED_DRAIN_CRONS.length, 3);
   assert.deepEqual(

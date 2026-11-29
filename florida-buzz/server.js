@@ -201,16 +201,15 @@ if (scheduleFlags.newsletter) {
   console.log('Newsletter NOT scheduled — set RESEND_API_KEY to enable.');
 }
 
-// Posts a promotional (non-article) message to the Facebook Page twice a day,
-// rotating between: general brand awareness, newsletter signup, and a random
-// evergreen guide highlight. Spaced away from the article posting times above.
+// Promo posts (brand / newsletter / guide) to Facebook + Instagram + Threads +
+// Pinterest. Midday slot added so non-Facebook channels get an extra beat.
 // Disabled until FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN are set.
 if (scheduleFlags.standardPromo) {
-  cron.schedule('0 9,20 * * *', () => {
+  cron.schedule('0 9,13,20 * * *', () => {
     console.log('Running scheduled promo post...');
     runScheduledCommand('standard promo post', 'node scripts/promo-post.js');
   }, { timezone: 'America/New_York' });
-  console.log('Promo posts scheduled: 9am and 8pm daily (Eastern time).');
+  console.log('Promo posts scheduled: 9am, 1pm, and 8pm daily (Eastern time) across Facebook + IG/Threads/Pinterest.');
 } else {
   console.log('Promo posts NOT scheduled — set FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN to enable.');
 }
@@ -489,4 +488,17 @@ if (scheduleFlags.facebookFeedDrain) {
   );
 } else {
   console.log('Facebook feed drain NOT scheduled — set FB_PAGE_ID, FB_PAGE_ACCESS_TOKEN, SUPABASE_URL, and SUPABASE_SERVICE_KEY.');
+}
+
+// Extra Instagram / Threads / Pinterest posts from recent photo articles.
+// Spaced through the day; one story per run; skips stories already posted
+// to that channel in the last 5 days — keeps non-FB volume up without flags.
+if (scheduleFlags.socialChannelBoost) {
+  cron.schedule('0 10,13,16,19 * * *', () => {
+    console.log('Running scheduled social channel boost (IG/Threads/Pinterest)...');
+    runScheduledCommand('social channel boost', 'node scripts/social-channel-boost.js');
+  }, { timezone: 'America/New_York' });
+  console.log('Social channel boost scheduled: 10am / 1pm / 4pm / 7pm Eastern (IG, Threads, Pinterest).');
+} else {
+  console.log('Social channel boost NOT scheduled — set Supabase plus at least one of Instagram, Threads, or Pinterest credentials.');
 }
