@@ -1,6 +1,6 @@
 require('dotenv').config();
 const { supabase } = require('../lib/supabase');
-const { postToFacebookPage } = require('../lib/facebook');
+const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
 const { crossPostToOtherChannels, brandSocialImageUrl } = require('../lib/crossPostSocial');
 
@@ -98,13 +98,26 @@ async function run() {
   if (!feedGate.ok) {
     console.log(`  [skip] Facebook promo: ${feedGate.reason} — ${feedGate.detail}`);
   } else {
-    const ok = await postToFacebookPage({
-      message: post.message,
-      link: post.link,
-      imageUrl: post.imageUrl,
-      dryRun: DRY_RUN,
-      linkPlacement: 'caption',
-    });
+    // Guide promos → Disney tips Page; brand/newsletter → Florida Buzz.
+    const pageTarget = type === 'guide' ? 'tips' : 'main';
+    const ok = await postToRoutedFacebookPages(
+      {
+        pageTarget,
+        kind: type === 'guide' ? 'guide' : 'promo',
+        title: post.title,
+        category: post.category,
+        slug: post.slug,
+        is_evergreen: type === 'guide',
+      },
+      {
+        message: post.message,
+        link: post.link,
+        imageUrl: post.imageUrl,
+        dryRun: DRY_RUN,
+        linkPlacement: 'caption',
+        linkCommentKind: type === 'guide' ? 'guide' : 'article',
+      }
+    );
     console.log(ok ? '  Facebook: posted.' : '  Facebook: failed or skipped.');
   }
 

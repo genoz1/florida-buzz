@@ -72,6 +72,7 @@ test('buildHealthReport marks missing photos and missing links as critical', () 
   assert.ok(report.criticalCount >= 2);
   assert.ok(report.issues.some((i) => i.code === 'facebook_missing_link'));
   assert.ok(report.issues.some((i) => i.code === 'articles_missing_images'));
+  assert.equal(report.issues.some((i) => i.code === 'facebook_tips_quiet'), false);
   const email = buildAlertEmail(report, {
     siteUrl: 'https://thefloridabuzz.com',
     remediations: [{
@@ -87,6 +88,22 @@ test('buildHealthReport marks missing photos and missing links as critical', () 
   assert.match(email.html, /Auto:/i);
   assert.match(email.html, /Queued image repair/);
   assert.ok(email.remediationSteps.some((s) => s.code === 'articles_missing_images'));
+});
+
+test('facebook_tips quiet only alarms after tips page credentials are configured', () => {
+  const summary = summarizePostLog([
+    { platform: 'facebook', status: 'success', detail: 'ok [link:https://thefloridabuzz.com/a]' },
+    { platform: 'instagram', status: 'success', detail: 'ok [link:https://thefloridabuzz.com/a]' },
+    { platform: 'pinterest', status: 'success', detail: 'ok [link:https://thefloridabuzz.com/a]' },
+    { platform: 'threads', status: 'success', detail: 'ok [link:https://thefloridabuzz.com/a]' },
+  ]);
+  const before = buildHealthReport({ platformSummary: summary, env: {} });
+  assert.equal(before.issues.some((i) => i.code === 'facebook_tips_quiet'), false);
+  const after = buildHealthReport({
+    platformSummary: summary,
+    env: { FB_TIPS_PAGE_ID: '1', FB_TIPS_PAGE_ACCESS_TOKEN: 'token' },
+  });
+  assert.ok(after.issues.some((i) => i.code === 'facebook_tips_quiet'));
 });
 
 test('extractUrlFromText pulls the first http(s) URL', () => {

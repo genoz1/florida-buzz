@@ -16,7 +16,7 @@
 
 require('dotenv').config();
 const { supabase } = require('../lib/supabase');
-const { postToFacebookPage } = require('../lib/facebook');
+const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { toFacebookFeedCaption } = require('../lib/socialCopy');
 const {
   decideFacebookDistribution,
@@ -91,7 +91,17 @@ async function run() {
     }
 
     const linkKind = row.is_evergreen ? 'guide' : 'article';
-    const fbOk = await postToFacebookPage({
+    const content = {
+      category: row.category,
+      title: row.title,
+      dek: row.dek,
+      caption: row.fb_caption,
+      slug: row.slug,
+      published_at: row.published_at,
+      is_evergreen: row.is_evergreen,
+      kind: row.is_evergreen ? 'guide' : 'news',
+    };
+    const fbOk = await postToRoutedFacebookPages(content, {
       message: toFacebookFeedCaption(row.fb_caption),
       link: `${SITE_URL}/article/${row.slug}`,
       imageUrl: row.image_url,

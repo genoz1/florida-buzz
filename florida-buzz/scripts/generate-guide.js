@@ -5,7 +5,7 @@ const { guide: guideSchema, topic: topicSchema } = require('../lib/aiSchemas');
 const { validateGuide, validateTopic } = require('../lib/contentValidation');
 const { generateArticleImage } = require('../lib/imageGen');
 const { createPin } = require('../lib/pinterest');
-const { postToFacebookPage } = require('../lib/facebook');
+const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { decideFacebookDistribution, getFacebookCadenceConfig } = require('../lib/facebookDistribution');
 const {
   applyFacebookFeedDecision,
@@ -421,18 +421,28 @@ Working title idea: ${workingTitle}`;
   return guide;
 }
 
-async function postToFacebook({ fb_caption, slug, imageUrl }) {
+async function postToFacebook({ fb_caption, slug, imageUrl, title = null, category = null }) {
   const articleUrl = `${SITE_URL}/article/${slug}`;
-  return postToFacebookPage({
-    message: toFacebookFeedCaption(fb_caption),
-    link: articleUrl,
-    imageUrl,
-    dryRun: DRY_RUN,
-    // Caption keeps a reliable path to the site; first_comment needs comment
-    // permission our Page token currently lacks.
-    linkPlacement: 'caption',
-    linkCommentKind: 'guide',
-  });
+  // Evergreen guides go to the Disney tips Page when configured; always link
+  // back to the Florida Buzz tip/guide URL.
+  return postToRoutedFacebookPages(
+    {
+      kind: 'guide',
+      is_evergreen: true,
+      title,
+      category,
+      slug,
+      fb_caption,
+    },
+    {
+      message: toFacebookFeedCaption(fb_caption),
+      link: articleUrl,
+      imageUrl,
+      dryRun: DRY_RUN,
+      linkPlacement: 'caption',
+      linkCommentKind: 'guide',
+    }
+  );
 }
 
 async function postToPinterest({ pin_title, pin_description, slug, imageUrl, category = null, title = null }) {
@@ -490,7 +500,7 @@ async function attemptGuideFacebookPost({
   const gate = await applyFacebookFeedDecision(supabase, slug, fbDecision, { dryRun: DRY_RUN });
   if (gate.action !== 'post') return { action: gate.action, postsThisRun };
 
-  const fbOk = await postToFacebook({ fb_caption, slug, imageUrl });
+  const fbOk = await postToFacebook({ fb_caption, slug, imageUrl, title, category });
   if (fbOk !== false) {
     await markFacebookFeedResolved(supabase, slug, { dryRun: DRY_RUN });
     return { action: 'posted', postsThisRun: postsThisRun + 1 };

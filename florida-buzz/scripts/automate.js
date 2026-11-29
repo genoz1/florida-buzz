@@ -12,7 +12,7 @@ const { generateArticleImageResult } = require('../lib/imageGen');
 const { createPin } = require('../lib/pinterest');
 const { createPost: createInstagramPost } = require('../lib/instagram');
 const { createPost: createThreadsPost } = require('../lib/threads');
-const { postToFacebookPage } = require('../lib/facebook');
+const { postToRoutedFacebookPages } = require('../lib/facebook');
 const {
   decideFacebookDistribution,
   getFacebookCadenceConfig,
@@ -542,17 +542,20 @@ async function run() {
     slug,
     imageUrl,
     linkCommentKind = 'article',
+    is_evergreen = false,
   }) {
+    const content = {
+      category,
+      title,
+      dek,
+      caption: fb_caption,
+      slug,
+      published_at: new Date().toISOString(),
+      is_evergreen: Boolean(is_evergreen),
+      kind: is_evergreen ? 'guide' : 'news',
+    };
     const fbDecision = await decideFacebookDistribution(
-      {
-        category,
-        title,
-        dek,
-        caption: fb_caption,
-        slug,
-        published_at: new Date().toISOString(),
-        is_evergreen: false,
-      },
+      content,
       { client: supabase, postsThisRun: facebookPostsThisRun }
     );
     const gate = await applyFacebookFeedDecision(supabase, slug, fbDecision, { dryRun: DRY_RUN });
@@ -562,7 +565,7 @@ async function run() {
       console.log(`  Waiting ${FB_POST_DELAY_MINUTES} minute(s) before the next Facebook post...`);
       await sleep(FB_POST_DELAY_MINUTES * 60 * 1000);
     }
-    const fbOk = await postToFacebookPage({
+    const fbOk = await postToRoutedFacebookPages(content, {
       message: toFacebookFeedCaption(fb_caption),
       link: `${process.env.SITE_URL}/article/${slug}`,
       imageUrl,
@@ -593,6 +596,7 @@ async function run() {
           slug: row.slug,
           imageUrl: row.image_url,
           linkCommentKind: row.is_evergreen ? 'guide' : 'article',
+          is_evergreen: Boolean(row.is_evergreen),
         });
         if (action === 'posted' || action === 'deferred' || action === 'failed') break;
       }

@@ -1,6 +1,12 @@
 // Shared Facebook Page posting helper, used by scripts/automate.js (article
 // posts) and scripts/generate-guide.js (evergreen guide posts).
+// Supports the main Florida Buzz Page plus an optional Disney tips Page.
 const { logPost, extractUrlFromText } = require('./postLog');
+const {
+  formatTipsPageCaption,
+  getFacebookPageCredentials,
+  resolveFacebookPageConfigs,
+} = require('./facebookPages');
 
 const GRAPH_BASE = 'https://graph.facebook.com/v19.0';
 
@@ -57,11 +63,13 @@ async function publishFacebookReel({
   title = null,
   accessToken = process.env.FB_PAGE_ACCESS_TOKEN,
   pageId = process.env.FB_PAGE_ID,
+  logPlatform = 'facebook',
 }) {
   if (!pageId || !accessToken) {
     throw new Error('FB_PAGE_ID / FB_PAGE_ACCESS_TOKEN required for Reel publish');
   }
   if (!videoUrl) throw new Error('videoUrl required for Reel publish');
+  void logPlatform;
 
   const startRes = await fetch(`${GRAPH_BASE}/${pageId}/video_reels`, {
     method: 'POST',
@@ -133,9 +141,43 @@ async function postToFacebookPage({
   /** When true + videoUrl, publish via /video_reels (vertical Reel) instead of /videos. */
   asReel = false,
   reelTitle = null,
+  /** Override Page credentials (tips page / multi-page). */
+  pageId = null,
+  accessToken = null,
+  logPlatform = null,
+  pageKey = null,
+  pageLabel = null,
 }) {
+  const page = pageId && accessToken
+    ? {
+      pageId,
+      accessToken,
+      logPlatform: logPlatform || (pageKey === 'tips' ? 'facebook_tips' : 'facebook'),
+      label: pageLabel || (pageKey === 'tips' ? 'Disney tips page' : 'Florida Buzz'),
+      key: pageKey || 'main',
+    }
+    : getFacebookPageCredentials(pageKey === 'tips' ? 'tips' : 'main');
+
+  const resolvedPageId = pageId || page.pageId;
+  const resolvedToken = accessToken || page.accessToken;
+  const resolvedLogPlatform = logPlatform || page.logPlatform || 'facebook';
+  const resolvedLabel = pageLabel || page.label || 'Facebook';
+
+  let postMessage = message;
+  if ((pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') && link) {
+    postMessage = formatTipsPageCaption({ message, link });
+  }
+
   const putLinkInFirstComment = linkPlacement === 'first_comment' && Boolean(link);
-  const resolveFirstComment = () => firstCommentText || firstCommentMessage(link, linkCommentKind);
+  const resolveFirstComment = () => {
+    if (firstCommentText) return firstCommentText;
+    if (pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') {
+      return linkCommentKind === 'guide' || linkCommentKind === 'article'
+        ? `Full tip on Florida Buzz:\n${link}`
+        : firstCommentMessage(link, linkCommentKind);
+    }
+    return firstCommentMessage(link, linkCommentKind);
+  };
 
   if (dryRun) {
     const linkNote = putLinkInFirstComment
@@ -144,8 +186,10 @@ async function postToFacebookPage({
     const videoNote = videoUrl
       ? ` (${asReel ? 'reel' : 'video'}: ${videoUrl})`
       : imageUrl ? ` (image: ${imageUrl})` : '';
-    console.log(`  [dry-run] Would post to Facebook: "${message}"${linkNote}${videoNote}`);
-    return returnResult ? { ok: true, dryRun: true, linkPlacement, asReel: Boolean(asReel && videoUrl) } : true;
+    console.log(`  [dry-run] Would post to ${resolvedLabel}: "${postMessage}"${linkNote}${videoNote}`);
+    return returnResult
+      ? { ok: true, dryRun: true, linkPlacement, asReel: Boolean(asReel && videoUrl), pageKey: page.key || pageKey || 'main' }
+      : true;
   }
 
   const captionAlreadyHasLink = (base) => {
@@ -168,9 +212,13 @@ async function postToFacebookPage({
   };
 
   if (videoUrl) {
+    if (!resolvedPageId || !resolvedToken) {
+      console.log(`  [skip] ${resolvedLabel} credentials not set — skipping Facebook video post.`);
+      return false;
+    }
     const description = putLinkInFirstComment
-      ? message
-      : captionWithLink(message);
+      ? postMessage
+      : captionWithLink(postMessage);
 
     let payload;
     if (asReel) {
@@ -179,21 +227,24 @@ async function postToFacebookPage({
           videoUrl,
           description,
           title: reelTitle,
+          pageId: resolvedPageId,
+          accessToken: resolvedToken,
+          logPlatform: resolvedLogPlatform,
         });
       } catch (err) {
         const errText = err.message || String(err);
-        await logPost({ platform: 'facebook', status: 'failed', detail: errText });
+        await logPost({ platform: resolvedLogPlatform, status: 'failed', detail: errText });
         throw err;
       }
     } else {
-      const res = await fetch(`${GRAPH_BASE}/${process.env.FB_PAGE_ID}/videos`, {
+      const res = await fetch(`${GRAPH_BASE}/${resolvedPageId}/videos`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_url: videoUrl, description, access_token: process.env.FB_PAGE_ACCESS_TOKEN }),
+        body: JSON.stringify({ file_url: videoUrl, description, access_token: resolvedToken }),
       });
       payload = await res.json().catch(() => ({}));
       if (!res.ok || payload.error) {
         const errText = JSON.stringify(payload);
-        await logPost({ platform: 'facebook', status: 'failed', detail: errText });
+        await logPost({ platform: resolvedLogPlatform, status: 'failed', detail: errText });
         throw new Error(`Facebook video post failed: ${errText}`);
       }
     }
@@ -201,23 +252,31 @@ async function postToFacebookPage({
     const postId = payload.postId || payload.id || null;
     let commentId = null;
     if (putLinkInFirstComment && postId) {
-      commentId = await commentOnFacebookPost(postId, resolveFirstComment(), process.env.FB_PAGE_ACCESS_TOKEN);
+      commentId = await commentOnFacebookPost(postId, resolveFirstComment(), resolvedToken);
     }
     const loggedLink = putLinkInFirstComment
       ? (commentId ? link : null)
       : (link || extractUrlFromText(description) || null);
     await logPost({
-      platform: 'facebook',
+      platform: resolvedLogPlatform,
       status: 'success',
-      detail: logDetail || message.slice(0, 100),
+      detail: logDetail || postMessage.slice(0, 100),
       link: loggedLink,
     });
     return returnResult
-      ? { ok: true, postId, commentId, linkPlacement, asReel: Boolean(asReel), videoId: payload.videoId || payload.id || null }
+      ? {
+        ok: true,
+        postId,
+        commentId,
+        linkPlacement,
+        asReel: Boolean(asReel),
+        videoId: payload.videoId || payload.id || null,
+        pageKey: page.key || pageKey || 'main',
+      }
       : true;
   }
-  if (!process.env.FB_PAGE_ID || !process.env.FB_PAGE_ACCESS_TOKEN) {
-    console.log('  [skip] FB_PAGE_ID / FB_PAGE_ACCESS_TOKEN not set — skipping Facebook post.');
+  if (!resolvedPageId || !resolvedToken) {
+    console.log(`  [skip] ${resolvedLabel} credentials not set — skipping Facebook post.`);
     return false;
   }
 
@@ -231,39 +290,39 @@ async function postToFacebookPage({
   // is always exactly the one we choose.
   if (imageUrl) {
     const caption = putLinkInFirstComment
-      ? message
-      : captionWithLink(message);
-    const res = await fetch(`${GRAPH_BASE}/${process.env.FB_PAGE_ID}/photos`, {
+      ? postMessage
+      : captionWithLink(postMessage);
+    const res = await fetch(`${GRAPH_BASE}/${resolvedPageId}/photos`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         url: imageUrl,
         caption,
-        access_token: process.env.FB_PAGE_ACCESS_TOKEN,
+        access_token: resolvedToken,
       }),
     });
 
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload.error) {
       const errText = JSON.stringify(payload);
-      console.error(`  [error] Facebook photo post failed: ${errText}`);
-      await logPost({ platform: 'facebook', status: 'failed', detail: errText });
+      console.error(`  [error] ${resolvedLabel} photo post failed: ${errText}`);
+      await logPost({ platform: resolvedLogPlatform, status: 'failed', detail: errText });
       return false;
     }
 
     const postId = payload.post_id || payload.id;
     let commentId = null;
     if (putLinkInFirstComment && postId) {
-      commentId = await commentOnFacebookPost(postId, resolveFirstComment(), process.env.FB_PAGE_ACCESS_TOKEN);
+      commentId = await commentOnFacebookPost(postId, resolveFirstComment(), resolvedToken);
     }
 
     const loggedLink = putLinkInFirstComment
       ? (commentId ? link : null)
       : (link || extractUrlFromText(caption) || null);
     await logPost({
-      platform: 'facebook',
+      platform: resolvedLogPlatform,
       status: 'success',
-      detail: logDetail || message.slice(0, 100),
+      detail: logDetail || postMessage.slice(0, 100),
       link: loggedLink,
     });
     if (!returnResult) return true;
@@ -273,6 +332,7 @@ async function postToFacebookPage({
       photoId: payload.id || null,
       commentId,
       linkPlacement,
+      pageKey: page.key || pageKey || 'main',
     };
   }
 
@@ -281,12 +341,12 @@ async function postToFacebookPage({
   // post, same behavior as before. first_comment only works when we already
   // have a native post id, so bare link posts keep the link on the post.
   const body = {
-    message: putLinkInFirstComment ? message : message,
-    access_token: process.env.FB_PAGE_ACCESS_TOKEN,
+    message: postMessage,
+    access_token: resolvedToken,
   };
   if (link && !putLinkInFirstComment) body.link = link;
 
-  const res = await fetch(`${GRAPH_BASE}/${process.env.FB_PAGE_ID}/feed`, {
+  const res = await fetch(`${GRAPH_BASE}/${resolvedPageId}/feed`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -295,30 +355,61 @@ async function postToFacebookPage({
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || payload.error) {
     const errText = JSON.stringify(payload);
-    console.error(`  [error] Facebook post failed: ${errText}`);
-    await logPost({ platform: 'facebook', status: 'failed', detail: errText });
+    console.error(`  [error] ${resolvedLabel} post failed: ${errText}`);
+    await logPost({ platform: resolvedLogPlatform, status: 'failed', detail: errText });
     return false;
   }
 
   let commentId = null;
   if (putLinkInFirstComment && payload.id) {
-    commentId = await commentOnFacebookPost(payload.id, resolveFirstComment(), process.env.FB_PAGE_ACCESS_TOKEN);
+    commentId = await commentOnFacebookPost(payload.id, resolveFirstComment(), resolvedToken);
   }
 
   const loggedLink = putLinkInFirstComment
     ? (commentId ? link : null)
     : (link || extractUrlFromText(body.message) || null);
   await logPost({
-    platform: 'facebook',
+    platform: resolvedLogPlatform,
     status: 'success',
-    detail: logDetail || message.slice(0, 100),
+    detail: logDetail || postMessage.slice(0, 100),
     link: loggedLink,
   });
-  return returnResult ? { ok: true, postId: payload.id, photoId: null, commentId, linkPlacement } : true;
+  return returnResult
+    ? { ok: true, postId: payload.id, photoId: null, commentId, linkPlacement, pageKey: page.key || pageKey || 'main' }
+    : true;
+}
+
+/**
+ * Post to the correct Page(s) based on content routing (tips vs Florida Buzz).
+ * Returns true if at least one target succeeded.
+ */
+async function postToRoutedFacebookPages(content, postArgs = {}) {
+  const pages = resolveFacebookPageConfigs(content);
+  if (!pages.length) {
+    // Fall back to legacy single-page behavior.
+    return postToFacebookPage(postArgs);
+  }
+  let anyOk = false;
+  for (const page of pages) {
+    console.log(`  Facebook target: ${page.label} (${page.key})`);
+    const ok = await postToFacebookPage({
+      ...postArgs,
+      pageId: page.pageId,
+      accessToken: page.accessToken,
+      logPlatform: page.logPlatform,
+      pageKey: page.key,
+      pageLabel: page.label,
+      linkCommentKind: postArgs.linkCommentKind
+        || (page.key === 'tips' ? 'guide' : 'article'),
+    });
+    if (ok) anyOk = true;
+  }
+  return anyOk;
 }
 
 module.exports = {
   postToFacebookPage,
+  postToRoutedFacebookPages,
   publishFacebookReel,
   commentOnFacebookPost,
   firstCommentMessage,

@@ -963,6 +963,12 @@ async function publishParkReel({
   const link = articleUrl || articlePermalink(article);
   const firstCommentText = parkReelFirstComment(article, undefined, reelMode);
 
+  // Tip Reels → Disney tips Page when configured; Disney-news Reels stay on Florida Buzz.
+  const pageKey = reelMode === PARK_REEL_MODE_TIP ? 'tips' : 'main';
+  const { getFacebookPageCredentials, tipsPageEnabled } = require('./facebookPages');
+  const targetKey = (pageKey === 'tips' && tipsPageEnabled()) ? 'tips' : 'main';
+  const page = getFacebookPageCredentials(targetKey);
+
   const result = await postToFacebookPage({
     message,
     link,
@@ -971,12 +977,17 @@ async function publishParkReel({
     // Caption already includes Full story URL; do not rely on first_comment
     // (Page token lacks comment permission — #200).
     linkPlacement: 'caption',
-    linkCommentKind: 'article',
+    linkCommentKind: targetKey === 'tips' ? 'guide' : 'article',
     firstCommentText,
     logDetail: `park-reel:${reelMode}:${article.slug}`,
     returnResult: true,
     asReel,
     reelTitle: String(article?.title || 'Florida Buzz').slice(0, 255),
+    pageId: page.pageId,
+    accessToken: page.accessToken,
+    logPlatform: page.logPlatform,
+    pageKey: page.key,
+    pageLabel: page.label,
   });
 
   return {

@@ -3,7 +3,7 @@ const { supabase } = require('../lib/supabase');
 const { generateStructuredText } = require('../lib/aiText');
 const { engagementPost: engagementPostSchema } = require('../lib/aiSchemas');
 const { validateEngagementPost } = require('../lib/contentValidation');
-const { postToFacebookPage } = require('../lib/facebook');
+const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
 const { crossPostToOtherChannels, brandSocialImageUrl } = require('../lib/crossPostSocial');
 
@@ -99,14 +99,18 @@ async function run() {
   if (!feedGate.ok) {
     console.log(`  [skip] Facebook engagement: ${feedGate.reason} — ${feedGate.detail}`);
   } else {
-    const facebookOk = await postToFacebookPage({
-      message: messageWithLink,
-      link: siteUrl,
-      imageUrl: brandSocialImageUrl(siteUrl),
-      dryRun: DRY_RUN,
-      linkPlacement: 'caption',
-      linkCommentKind: 'article',
-    });
+    // This-or-that engagement lives on the Disney tips Page when configured.
+    const facebookOk = await postToRoutedFacebookPages(
+      { kind: 'engagement', pageTarget: 'tips', title: post.topic },
+      {
+        message: messageWithLink,
+        link: siteUrl,
+        imageUrl: brandSocialImageUrl(siteUrl),
+        dryRun: DRY_RUN,
+        linkPlacement: 'caption',
+        linkCommentKind: 'article',
+      }
+    );
     console.log(facebookOk ? '  Facebook: posted.' : '  Facebook: failed or skipped.');
   }
 

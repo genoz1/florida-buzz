@@ -8,7 +8,7 @@
  * - social successes that logged [link:MISSING]
  */
 
-const PLATFORMS = ['facebook', 'instagram', 'pinterest', 'threads'];
+const PLATFORMS = ['facebook', 'facebook_tips', 'instagram', 'pinterest', 'threads'];
 const SITE_HOST_RE = /thefloridabuzz\.com/i;
 const LINK_MARKER_RE = /\[link:(MISSING|[^\]]+)\]/i;
 
@@ -80,9 +80,14 @@ function findArticlesMissingImages(articles = [], { isUsableArticleImage } = {})
     }));
 }
 
-function collectIssues(platformSummary, missingImages = []) {
+function collectIssues(platformSummary, missingImages = [], { env = process.env } = {}) {
   const issues = [];
+  const tipsConfigured = Boolean(env.FB_TIPS_PAGE_ID && env.FB_TIPS_PAGE_ACCESS_TOKEN)
+    && env.FB_TIPS_PAGE_ENABLED !== 'false'
+    && env.FB_TIPS_PAGE_ENABLED !== '0';
   for (const platform of PLATFORMS) {
+    // Don't alarm on facebook_tips until that Page is actually wired.
+    if (platform === 'facebook_tips' && !tipsConfigured) continue;
     const row = platformSummary[platform] || { success: 0, failed: 0, missingLink: 0 };
     if (row.success === 0) {
       issues.push({
@@ -121,8 +126,9 @@ function buildHealthReport({
   missingImages = [],
   lookbackHours = 24,
   generatedAt = new Date(),
+  env = process.env,
 } = {}) {
-  const issues = collectIssues(platformSummary || emptyPlatformSummary(), missingImages);
+  const issues = collectIssues(platformSummary || emptyPlatformSummary(), missingImages, { env });
   const criticalCount = issues.filter((i) => i.severity === 'critical').length;
   return {
     generatedAt: generatedAt.toISOString(),
