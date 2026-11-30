@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const { trackSocialText } = require('../socialTracking');
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/youtube/v3/videos';
@@ -57,7 +58,7 @@ async function uploadVideo({ cfg, filePath, title, description, tags = [], priva
   const metadata = {
     snippet: {
       title: String(title || 'Florida Buzz Disney Podcast').slice(0, 100),
-      description: String(description || '').slice(0, 5000),
+      description: trackSocialText(String(description || ''), { account: 'youtube' }).slice(0, 5000),
       tags: tags.map(String).slice(0, 30),
       categoryId: '24',
     },
@@ -118,7 +119,7 @@ async function updateVideoSnippet({
     categoryId: String(categoryId || '24'),
   };
   if (title != null) snippet.title = String(title).slice(0, 100);
-  if (description != null) snippet.description = String(description).slice(0, 5000);
+  if (description != null) snippet.description = trackSocialText(String(description), { account: 'youtube' }).slice(0, 5000);
   if (Array.isArray(tags)) snippet.tags = tags.map(String).slice(0, 30);
   const response = await fetchImpl('https://www.googleapis.com/youtube/v3/videos?part=snippet', {
     method: 'PUT',

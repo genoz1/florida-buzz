@@ -9,6 +9,8 @@ const {
   tipsPageLinkLine,
 } = require('./facebookPages');
 
+const { trackSocialUrl, trackSocialText, facebookTrackingAccount } = require('./socialTracking');
+
 const GRAPH_BASE = 'https://graph.facebook.com/v19.0';
 
 /**
@@ -70,7 +72,9 @@ async function publishFacebookReel({
     throw new Error('FB_PAGE_ID / FB_PAGE_ACCESS_TOKEN required for Reel publish');
   }
   if (!videoUrl) throw new Error('videoUrl required for Reel publish');
-  void logPlatform;
+  description = trackSocialText(description, {
+    account: facebookTrackingAccount({ pageId, logPlatform }),
+  });
 
   const startRes = await fetch(`${GRAPH_BASE}/${pageId}/video_reels`, {
     method: 'POST',
@@ -164,6 +168,12 @@ async function postToFacebookPage({
   const resolvedLogPlatform = logPlatform || page.logPlatform || 'facebook';
   const resolvedLabel = pageLabel || page.label || 'Facebook';
 
+  const tracking = { account: facebookTrackingAccount({
+    pageKey: pageKey || page.key, logPlatform: resolvedLogPlatform, pageId: resolvedPageId,
+  }) };
+  link = trackSocialUrl(link, tracking);
+  message = trackSocialText(message, tracking);
+  firstCommentText = trackSocialText(firstCommentText, tracking);
   let postMessage = message;
   if ((pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') && link) {
     postMessage = formatTipsPageCaption({ message, link });

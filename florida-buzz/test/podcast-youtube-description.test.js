@@ -44,8 +44,14 @@ test('buildYoutubeDescription puts Florida Buzz first with like/subscribe and re
     ],
   });
 
-  assert.ok(description.startsWith('https://thefloridabuzz.com\n'));
-  assert.match(description, /^https:\/\/thefloridabuzz\.com\nhttps:\/\/thefloridabuzz\.com\/podcasts\/florida-buzz-disney\/weekly-test/m);
+  const urls = description.match(/https?:\/\/\S+/g).map((value) => new URL(value));
+  assert.equal(urls[0].origin, 'https://thefloridabuzz.com');
+  assert.equal(urls[0].pathname, '/');
+  assert.equal(urls[1].pathname, '/podcasts/florida-buzz-disney/weekly-test');
+  for (const url of urls) {
+    assert.equal(url.searchParams.get('utm_source'), 'youtube');
+    assert.equal(url.searchParams.get('utm_campaign'), 'florida_buzz');
+  }
   assert.match(description, /like and subscribe/i);
   assert.match(description, /Links from this episode:/);
   assert.match(description, /Premier Pass[\s\S]*https:\/\/thefloridabuzz\.com\/article\/premier-pass/);

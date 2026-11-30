@@ -11,6 +11,8 @@ const { resolvePinterestBoardId, planningBoardId } = require('./pinterestBoards'
 const { createPinterestPinImageUrl } = require('./pinterestPinImage');
 const { supabase, storeGeneratedImage } = require('./supabase');
 
+const { trackSocialUrl } = require('./socialTracking');
+
 const DEFAULT_COOLDOWN_DAYS = 30;
 
 function siteUrl(env = process.env) {
@@ -122,10 +124,10 @@ async function publishArticlePin(content = {}, {
   }
 
   const pin = buildPinCopy(content);
-  const link = content.link
+  const link = trackSocialUrl(content.link
     || (slug ? pinterestArticleLink(slug, env) : pinterestArticleLink(null, env, {
       contentKey: content.topic || content.path || 'tool',
-    }));
+    })), { account: 'pinterest', env });
 
   let imageUrl = content.imageUrl || content.image_url || null;
   if (isBrandFallbackImage(imageUrl)) imageUrl = null;
@@ -195,7 +197,7 @@ async function publishGuideReelPin(content = {}, {
   const boardId = resolvePinterestBoardId(content, env);
   if (!boardId) return { status: 'skipped', reason: 'no_board' };
   const pin = buildPinCopy(content);
-  const link = content.link || pinterestArticleLink(slug, env);
+  const link = trackSocialUrl(content.link || pinterestArticleLink(slug, env), { account: 'pinterest', env });
 
   if (dryRun) {
     return { status: 'dry_run', boardId, link };

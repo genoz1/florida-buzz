@@ -3,6 +3,7 @@
 // uses the same two-step pattern: create a media container, then publish it.
 const { logPost, extractUrlFromText } = require('./postLog');
 const { supabase } = require('./supabase');
+const { trackSocialText, fitSocialText } = require('./socialTracking');
 const {
   authRemediationHint,
   getMetaAccessToken,
@@ -62,6 +63,7 @@ async function verifyRecentPublish(userId, accessToken, text) {
 }
 
 async function createPost({ text, imageUrl, videoUrl }) {
+  text = fitSocialText(trackSocialText(text, { account: 'threads' }), 500);
   const userId = process.env.THREADS_USER_ID;
 
   try {

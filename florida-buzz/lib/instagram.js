@@ -8,6 +8,7 @@
 // seconds to process, so we poll their status before publishing.
 const { logPost, extractUrlFromText } = require('./postLog');
 const { supabase } = require('./supabase');
+const { trackSocialText } = require('./socialTracking');
 const {
   authRemediationHint,
   getMetaAccessToken,
@@ -69,6 +70,7 @@ async function verifyRecentPublish(igUserId, accessToken, caption) {
 }
 
 async function createPost({ imageUrl, videoUrl, caption, logDetail = null }) {
+  caption = trackSocialText(caption, { account: 'instagram' });
   const igUserId = process.env.INSTAGRAM_USER_ID;
 
   try {

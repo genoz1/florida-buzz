@@ -10,6 +10,7 @@
 // If posting fails with "Authentication failed", re-authorize via
 // /admin/pinterest-auth and update DigitalOcean env vars (see formatAuthHint).
 const { logPost } = require('./postLog');
+const { trackSocialUrl } = require('./socialTracking');
 
 function pinterestApiBase(env = process.env) {
   return env.PINTEREST_USE_SANDBOX === 'true'
@@ -161,6 +162,7 @@ async function listBoards({ env = process.env, fetchImpl = fetch, pageSize = 100
 }
 
 async function createPin({ imageUrl, title, description, link, boardId = null }, { env = process.env, fetchImpl = fetch } = {}) {
+  link = trackSocialUrl(link, { account: 'pinterest', env });
   if (!imageUrl) {
     const detail = 'Pinterest pin skipped: imageUrl is required.';
     await logPost({ platform: 'pinterest', status: 'failed', detail });
@@ -219,6 +221,7 @@ async function createPin({ imageUrl, title, description, link, boardId = null },
 }
 
 async function createVideoPin({ videoUrl, coverImageUrl, title, description, link, boardId = null }, { env = process.env, fetchImpl = fetch } = {}) {
+  link = trackSocialUrl(link, { account: 'pinterest', env });
   const resolvedBoardId = resolveBoardIdForRequest(boardId, env);
   const token = await getAccessToken(env, fetchImpl);
   if (!token || !resolvedBoardId) {

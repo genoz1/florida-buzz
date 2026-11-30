@@ -1,4 +1,5 @@
 'use strict';
+const { trackSocialUrl, trackSocialText } = require('../socialTracking');
 
 /**
  * Build YouTube video descriptions with real URLs.
@@ -101,13 +102,15 @@ function buildYoutubeDescription({
     merged.push(link);
   }
 
+  const track = (url) => trackSocialUrl(url, { account: 'youtube', env: { SITE_URL: site } });
+  for (const link of merged) link.url = track(link.url);
   const lines = [
-    root,
-    episodeUrl,
+    track(root),
+    track(episodeUrl),
     '',
     'If you enjoy Florida Buzz, like and subscribe — it really helps the show.',
     '',
-    shortBlurb(episode),
+    trackSocialText(shortBlurb(episode), { account: 'youtube', env: { SITE_URL: site } }),
     '',
   ];
 
@@ -129,12 +132,12 @@ function buildYoutubeDescription({
   if (description.length > maxChars) {
     // Keep the header + CTA + as many links as fit.
     const header = [
-      root,
-      episodeUrl,
+      track(root),
+      track(episodeUrl),
       '',
       'If you enjoy Florida Buzz, like and subscribe — it really helps the show.',
       '',
-      shortBlurb(episode),
+      trackSocialText(shortBlurb(episode), { account: 'youtube', env: { SITE_URL: site } }),
       '',
       'Links from this episode:',
     ].join('\n');

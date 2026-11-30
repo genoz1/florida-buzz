@@ -121,6 +121,15 @@ router.post('/integrations/meta/facebook/webhook', express.raw({ type: 'applicat
   });
 });
 
+const { socialProfileDestination, forwardSocialTracking } = require('../lib/socialTracking');
+
+router.get('/go/social/:account', (req, res) => {
+  const destination = socialProfileDestination(String(req.params.account));
+  if (!destination) return render404(req, res);
+  res.set('Cache-Control', 'no-store');
+  return res.redirect(302, destination);
+});
+
 router.get('/go/buzz/:slug', (req, res) => {
   const slug = String(req.params.slug || '').toLowerCase();
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return render404(req, res);
@@ -129,6 +138,7 @@ router.get('/go/buzz/:slug', (req, res) => {
   destination.searchParams.set('utm_medium', 'organic_social');
   destination.searchParams.set('utm_campaign', 'buzz_board_launch');
   destination.searchParams.set('utm_content', slug);
+  forwardSocialTracking(destination, req.query);
   res.set('Cache-Control', 'no-store');
   return res.redirect(302, `${destination.pathname}${destination.search}`);
 });
@@ -141,6 +151,7 @@ router.get('/go/ig/:slug', (req, res) => {
   destination.searchParams.set('utm_medium', 'organic_social');
   destination.searchParams.set('utm_campaign', 'buzz_board_launch');
   destination.searchParams.set('utm_content', slug);
+  forwardSocialTracking(destination, req.query);
   res.set('Cache-Control', 'no-store');
   return res.redirect(302, `${destination.pathname}${destination.search}`);
 });
