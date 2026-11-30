@@ -32,7 +32,12 @@
             <img data-article-hero-image src="<%= article.image_url || placeholderImg(article.category) %>" alt="<%= article.title %>" width="800" height="600" loading="eager" fetchpriority="high">
     </div>
 
-    <div class="article-body"><%- article.body_html %></div>
+    <% const booking = typeof bookingLayout !== 'undefined' ? bookingLayout : { before: article.body_html, after: '', inlineOffers: [], endOffers: typeof planningOffers !== 'undefined' ? planningOffers : [] }; %>
+    <div class="article-body"><%- booking.before %></div>
+    <% if (booking.inlineOffers.length) { %>
+      <%- include('partials/planning-offers', { planningOffers: booking.inlineOffers, planningOffersVariant: 'inline', planningOffersPlacement: 'article-inline' }) %>
+      <div class="article-body"><%- booking.after %></div>
+    <% } %>
 
     <% if (typeof buzzDiscussion !== 'undefined' && buzzDiscussion) { %>
     <aside class="article-buzz-module" data-article-buzz-module aria-labelledby="article-buzz-question">
@@ -51,9 +56,9 @@
     </aside>
     <% } %>
 
-    <% if (typeof planningOffers !== 'undefined' && planningOffers && planningOffers.length) { %>
+    <% if (booking.endOffers && booking.endOffers.length) { %>
     <div style="margin: 28px 0;">
-      <%- include('partials/planning-offers', { planningOffers, planningOffersVariant: 'inline' }) %>
+      <%- include('partials/planning-offers', { planningOffers: booking.endOffers, planningOffersVariant: 'inline', planningOffersPlacement: 'article-end' }) %>
     </div>
     <% } %>
 

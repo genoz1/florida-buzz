@@ -1,0 +1,91 @@
+/* Contextual booking cards: clear commercial labeling, strong contrast, no overlays. */
+.planning-offers {
+  display: grid;
+  gap: 16px;
+  margin: 28px 0;
+}
+.planning-offer {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 24px;
+  border: 1px solid #c9d9d5;
+  border-left: 5px solid #0e3b43;
+  border-radius: 12px;
+  background: #f3f8f6;
+  box-shadow: 0 5px 20px rgba(14,59,67,.06);
+}
+.planning-offer--tickets {
+  border-color: #decd9e;
+  border-left-color: #b58832;
+  background: #fff9eb;
+}
+.planning-offer-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: #e0ede8;
+  color: #0e3b43;
+}
+.planning-offer--tickets .planning-offer-icon { background: #f5e7c1; }
+.planning-offer-copy { display: block; min-width: 0; max-width: none; }
+.planning-offer-eyebrow {
+  display: block;
+  color: #526963;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.planning-offers .planning-offer-partner { display: block; margin-top: 7px; color: #254c47; font-size: 14px; font-weight: 700; }
+.planning-offers .planning-offer-copy .planning-offer-title {
+  display: block;
+  margin: 3px 0 8px;
+  font-family: var(--font-display);
+  font-size: clamp(21px, 2.5vw, 27px);
+  line-height: 1.2;
+  color: #0e3b43;
+}
+.planning-offer-copy p { margin: 0; color: #425a55; font-size: 15px; line-height: 1.5; }
+.planning-offer .planning-offer-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  max-width: 260px;
+  padding: 13px 18px;
+  border-radius: 6px;
+  background: #0e3b43;
+  color: #fff;
+  white-space: normal;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.planning-offer-button:hover { background: #17565f !important; }
+.planning-offer-button:focus-visible { outline: 3px solid #b58832; outline-offset: 4px; }
+.planning-offer-disclosure {
+  grid-column: 2 / -1;
+  margin: 0;
+  color: #526963;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.planning-offers--home { margin: 20px 0 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.planning-offers--home .planning-offer { grid-template-columns: 48px minmax(0, 1fr); }
+.planning-offers--home .planning-offer-icon { width: 48px; height: 48px; }
+.planning-offers--home .planning-offer-icon svg { width: 36px; height: 36px; }
+.planning-offers--home .planning-offer-button, .planning-offers--home .planning-offer-disclosure { grid-column: 1 / -1; max-width: none; }
+.planning-offers--home .planning-offer { padding: 20px; }
+.planning-offers--compact .planning-offer { padding: 18px; }
+@media (max-width: 700px) {
+  .planning-offers--home { grid-template-columns: minmax(0, 1fr); }
+  .planning-offer { grid-template-columns: 48px minmax(0, 1fr); gap: 12px; padding: 18px 16px; }
+  .planning-offer-icon { width: 48px; height: 48px; border-radius: 12px; align-self: start; }
+  .planning-offer-icon svg { width: 36px; height: 36px; }
+  .planning-offer .planning-offer-button { grid-column: 1 / -1; width: 100%; max-width: none; box-sizing: border-box; }
+  .planning-offer-disclosure { grid-column: 1 / -1; }
+}

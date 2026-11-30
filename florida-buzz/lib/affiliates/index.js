@@ -5,6 +5,7 @@ const {
   AFFILIATE_DISCLOSURE_SHORT,
   undercoverTouristUrl,
   undercoverTouristTrackedUrl,
+  undercoverTouristDestinationUrl,
   undercoverTouristSitePath,
   rewritePartnerDescriptionLink,
   escapeHtml,
@@ -130,6 +131,7 @@ function hotelsOffer(env = process.env, { placement = 'default', dest = null } =
   return {
     id: 'hotels-com',
     partner: HOTELS_PARTNER_NAME,
+    destination: resolvedDest || 'hotels',
     url,
     disclosure: HOTELS_DISCLOSURE,
     soft: true,
@@ -138,12 +140,12 @@ function hotelsOffer(env = process.env, { placement = 'default', dest = null } =
   };
 }
 
-function undercoverOffer(env = process.env, { placement = 'default', variant = 'tickets' } = {}) {
-  const key = placement === 'wait-times' || placement === 'planner' ? 'disney-world' : 'disney';
+function undercoverOffer(env = process.env, { placement = 'default', variant = 'tickets', ticketDest = null } = {}) {
+  const key = ticketDest || (placement === 'wait-times' || placement === 'planner' ? 'disney-world' : 'theme-parks');
   const url =
     placement === 'home' || placement === 'email' || placement === 'newsletter'
-      ? undercoverTouristUrl(env)
-      : undercoverTouristTrackedUrl(env, { key, variant, preferReadyUrl: true });
+      ? undercoverTouristUrl(env, { destination: undercoverTouristDestinationUrl(key, { variant }) })
+      : undercoverTouristTrackedUrl(env, { key, variant, preferReadyUrl: !ticketDest });
 
   const copyByPlacement = {
     'wait-times': {
@@ -187,6 +189,7 @@ function undercoverOffer(env = process.env, { placement = 'default', variant = '
   return {
     id: 'undercover-tourist',
     partner: PARTNER_NAME,
+    destination: key,
     url,
     disclosure: AFFILIATE_DISCLOSURE_SHORT,
     soft: true,
@@ -221,11 +224,11 @@ function optionalOffers(env = process.env, { placement = 'default' } = {}) {
  * Undercover Tourist stays as the soft ticket/package CTA.
  * Extra partners appear only when their env URL is set.
  */
-function getActiveOffers(env = process.env, { placement = 'default', limit = 3, dest = null } = {}) {
+function getActiveOffers(env = process.env, { placement = 'default', limit = 3, dest = null, ticketDest = null } = {}) {
   const hotels = hotelsOffer(env, { placement, dest });
   const offers = [
     ...(hotels ? [hotels] : []),
-    undercoverOffer(env, { placement }),
+    undercoverOffer(env, { placement, ticketDest }),
     ...optionalOffers(env, { placement }),
   ];
   return offers.slice(0, Math.max(1, limit));

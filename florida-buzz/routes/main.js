@@ -15,7 +15,8 @@ const {
   pickExploreFloridaTiles,
 } = require('../lib/homePage');
 const { homePlaceTag } = require('../lib/homePlaceTag');
-const { prepareArticleForDisplay, selectArticlePlanningOffers, additionalSourcesForArticle } = require('../lib/articlePresentation');
+const { prepareArticleForDisplay, additionalSourcesForArticle } = require('../lib/articlePresentation');
+const { getArticleBookingOffers, articleBookingLayout } = require('../lib/affiliates/articleOffers');
 const { SOCIAL_PROFILES } = require('../lib/socialProfiles');
 const { loadArticleDiscussion } = require('../lib/articleDiscussion');
 const { renderBuzzSocialImage } = require('../lib/buzzSocialImage');
@@ -23,7 +24,6 @@ const { processFacebookWebhook, verifyFacebookSignature } = require('../lib/face
 const {
   undercoverTouristUrl,
   getActiveOffers,
-  articleShowsPlanningOffers,
   hotelsComUrl,
   hotelsComConfigured,
 } = require('../lib/affiliates');
@@ -702,33 +702,21 @@ router.get('/article/:slug', async (req, res) => {
     process.env.BUZZ_BOARD_ENABLED === 'true'
   );
 
-  // High-intent categories only (parks, cruises, travel deals).
-  // Avoid pitching lodging/tickets on beaches/wildlife/etc. evergreen pages.
-  const showPlanningOffers = articleShowsPlanningOffers(article.category);
-  const hotelDest = /port canaveral|cruise/i.test(`${article.title} ${article.dek || ''}`)
-    ? 'port-canaveral'
-    : /universal/i.test(`${article.title} ${article.dek || ''}`)
-      ? 'universal'
-      : /disney/i.test(`${article.title} ${article.dek || ''}`)
-        ? 'disney'
-        : null;
+  const displayArticle = prepareArticleForDisplay(article);
+  const planningOffers = getArticleBookingOffers(article);
+  const bookingLayout = articleBookingLayout(displayArticle, planningOffers);
 
   const noindexPlaceholder = isPlaceholderSlug(article.slug)
     || /insufficient source material/i.test(article.title || '');
 
   res.render('article', {
-    article: prepareArticleForDisplay(article),
+    article: displayArticle,
+    bookingLayout,
     additionalSources: additionalSourcesForArticle(article.slug),
     buzzDiscussion,
     related,
     ticker: [],
-    planningOffers: showPlanningOffers
-      ? selectArticlePlanningOffers(article, getActiveOffers(process.env, {
-        placement: 'article',
-        limit: hotelsComConfigured(process.env) ? 3 : 2,
-        dest: hotelDest,
-      }))
-      : [],
+    planningOffers,
     categoryLabels: CATEGORY_LABELS,
     placeholderImg,
     thumbUrl,
