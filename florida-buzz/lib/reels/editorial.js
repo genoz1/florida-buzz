@@ -1,4 +1,5 @@
 'use strict';
+const { SOCIAL_PREVIEW_POLICY, compactSocialPreview } = require('../socialPreview');
 const { criteria, strongest, score } = require('./topics');
 const str = { type: 'string' }, bool = { type: 'boolean' };
 const array = items => ({ type: 'array', items });
@@ -133,11 +134,12 @@ function promptFor(shot, topic) {
 }
 function socialCopy(script, guide) {
   const disclosure = 'AI-generated illustrative footage.';
+  const preview = (text) => compactSocialPreview(text);
   return {
-    facebook: `${script.hook}\n${script.social.facebook}\nFull guide: ${guide.url}\n${disclosure}`,
-    instagram: `${script.social.instagram}\nFull guide: ${guide.url} (copy this address; Instagram captions do not make it clickable).\n${disclosure}`,
-    pinterest: { title: guide.title.slice(0,100), description: `${script.social.pinterest} ${disclosure}`.slice(0,500), link: guide.url },
-    threads: `${script.social.threads}\n${guide.url}\n${disclosure}`,
+    facebook: `${script.hook}\n${preview(script.social.facebook)}\nFull guide: ${guide.url}\n${disclosure}`,
+    instagram: `${preview(script.social.instagram)}\nFull guide: ${guide.url} (copy this address; Instagram captions do not make it clickable).\n${disclosure}`,
+    pinterest: { title: guide.title.slice(0,100), description: `${preview(script.social.pinterest)} ${disclosure}`.slice(0,500), link: guide.url },
+    threads: `${preview(script.social.threads)}\n${guide.url}\n${disclosure}`,
   };
 }
 function createEditorial(ai, store, cfg, notify = async () => {}) {
@@ -200,8 +202,9 @@ For a Christmas party verify the CURRENT YEAR Christmas event only. Required cla
         social:object({facebook:str,instagram:str,pinterest:str,threads:str})}));
       if(/Christmas Party/i.test(topic.title))return validateScript(continuousChristmasScript(),cfg.seconds);
       const system='Create a useful conversational Florida travel Reel from the supplied guide. Adult American woman casually advising a friend. Return EXACTLY four spoken thoughts: hook, two useful points, and CTA with TheFloridaBuzz.com. The first spoken thought must immediately name the subject. Return EXACTLY four shots in this exact stage order: arrival, icon, land, experience. No first-person visit claims in narration. Avoid formal prose, announcer language, exaggerated negative hooks and invented facts. Build one continuous first-person visitor-eye VISUAL JOURNEY appropriate to the actual destination, whether it is a theme park, beach, historic district, city, trail, resort or other Florida place: shot 1 = arrival or entrance approach, shot 2 = the defining icon, landmark or vista, shot 3 = a clearly different area or feature, shot 4 = a deeper experience or detail farther into the visit. Every shot must preserve the same eye-level viewpoint, travel direction, time of day and handheld phone character so the cuts feel like one person continuing through the place. Use four explicitly named, recognizable real locations or features and never invent a landmark. Main Street U.S.A. may appear only in shot 1 when the destination is Magic Kingdom. Later shots must change both location and subject while preserving the continuous journey. No specific incident or purported live event footage. Prepare distinct platform copy; no publishing.';
+      const previewSystem = system + '\n' + SOCIAL_PREVIEW_POLICY + '\nFor spoken thoughts: hook, one useful point, what the linked guide helps decide, then the website CTA. Leave the complete steps, comparisons and verdict to the guide.';
       const payload=JSON.stringify({topic, guide, facts, words:cfg.seconds === 5 ? '55–65' : '64–78', seconds:cfg.seconds*4});
-      const value=normalizeScript(await complete(system,payload,shape),cfg.seconds);
+      const value=normalizeScript(await complete(previewSystem,payload,shape),cfg.seconds);
       return validateScript(value,cfg.seconds);
     },
     async ideas() {

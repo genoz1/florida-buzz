@@ -47,11 +47,11 @@ function articleUrl(slug) {
   return `${SITE_URL}/article/${slug}`;
 }
 
+const { compactSocialPreview } = require('../lib/socialPreview');
+
 function tipCaption(article) {
   const opener = pickRandom(TIP_OPENERS);
-  const body = String(article.fb_caption || article.dek || article.title || '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  const body = compactSocialPreview(String(article.fb_caption || article.title || ''));
   const hook = body || String(article.title || 'Disney tip').trim();
   return `${opener} ${hook}\n\nWould you try this on your next park day?`;
 }

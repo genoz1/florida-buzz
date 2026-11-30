@@ -1,3 +1,5 @@
+const { compactSocialPreview } = require('./socialPreview');
+
 // Platform-specific caption shaping for article / guide social posts.
 // Keeps feed units conversation-native; off-site URLs stay secondary.
 
@@ -26,13 +28,11 @@ function stripStorySuffix(text) {
 }
 
 /**
- * Facebook captions should already include a real comment invite from the
- * writer (automate prompt). Do NOT append generic “Would this change your park
- * day?” / “What would you do?” stubs — those often mismatch the story
- * (e.g. Independence Day eagle → park-day CTA).
+ * Facebook keeps a specific preview from the writer, without adding a generic
+ * engagement question. The publisher preserves the article link separately.
  */
 function toFacebookFeedCaption(fbCaption) {
-  return stripStorySuffix(fbCaption);
+  return compactSocialPreview(stripStorySuffix(fbCaption));
 }
 
 function instagramHashtagsForCategory(category) {
@@ -43,17 +43,15 @@ function instagramHashtagsForCategory(category) {
 }
 
 /**
- * Instagram: comment-first CTA, then the real story URL (plain text — IG does
+ * Instagram: concise preview, then the real story URL (plain text — IG does
  * not make caption links clickable for most accounts), then a short hashtag set.
  * Never ship "link in bio" alone when we have an article URL.
  */
 function toInstagramCaption(fbCaption, category = null, articleUrl = null) {
-  const core = stripStorySuffix(fbCaption);
+  const core = compactSocialPreview(stripStorySuffix(fbCaption));
   if (!core) return core;
   const hashtags = instagramHashtagsForCategory(category);
-  const withCta = COMMENT_CTA_RE.test(core)
-    ? core
-    : `${core}\n\nWhat would you do? Comment below 👇`;
+  const withCta = core;
   const url = String(articleUrl || '').trim();
   const linkBlock = url
     ? (url.includes(core) || withCta.includes(url) ? null : `Full story:\n${url}`)
@@ -62,16 +60,12 @@ function toInstagramCaption(fbCaption, category = null, articleUrl = null) {
 }
 
 /**
- * Threads: lead with conversation; keep the URL secondary at the end.
+ * Threads: a short preview followed by a clear route to the complete story.
  */
 function toThreadsPost(fbCaption, articleUrl) {
-  const core = stripStorySuffix(fbCaption);
-  const prompt = core
-    ? COMMENT_CTA_RE.test(core)
-      ? core
-      : `${core}\n\nAgree or push back?`
-    : 'Worth a closer look — agree or push back?';
-  return articleUrl ? `${prompt}\n\n${articleUrl}` : prompt;
+  const core = compactSocialPreview(stripStorySuffix(fbCaption));
+  const prompt = core || 'Read the full story.';
+  return articleUrl ? `${prompt}\n\nFull story:\n${articleUrl}` : prompt;
 }
 
 /**
@@ -86,7 +80,7 @@ function normalizePinCopy({
   disneyTipsMode = false,
 } = {}) {
   let pinTitle = String(pin_title || '').trim();
-  let pinDescription = String(pin_description || '').trim();
+  let pinDescription = compactSocialPreview(String(pin_description || '').trim());
 
   if (!pinTitle && title) pinTitle = String(title).trim().slice(0, 100);
 

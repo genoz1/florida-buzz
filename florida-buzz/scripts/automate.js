@@ -1,3 +1,4 @@
+const { SOCIAL_PREVIEW_POLICY } = require('../lib/socialPreview');
 require('dotenv').config();
 const Parser = require('rss-parser');
 const { supabase, storeGeneratedImage, storeImageFromUrl } = require('../lib/supabase');
@@ -312,6 +313,8 @@ tradeoff. Classify the conversation as disney, universal, cruises, or florida-li
 short topic, a brief structural label, the central named entities, and confidence from 0 to
 1. When discussion_worthy is false, set all discussion fields except discussion_reason to
 null and briefly explain why. When skip is true, set discussion_worthy false too.
+${SOCIAL_PREVIEW_POLICY}
+
 Respond ONLY with valid JSON, no markdown fences, no preamble. Schema:
 {
   "skip": "boolean",
@@ -321,7 +324,7 @@ Respond ONLY with valid JSON, no markdown fences, no preamble. Schema:
   "category": "string, exactly one of: theme-parks, space, beaches, florida-living, wildlife, cruises, food, events, travel-deals — pick whichever ACTUALLY matches this specific story's real subject, regardless of which feed it came from (a ride closure is theme-parks even if it came through a food-focused feed; a restaurant opening is food even if it came through a general Disney feed; a hotel discount, ticket sale, or airline fare deal is travel-deals even if the property itself is a theme-park resort)",
   "dek": "string, one-sentence subhead, under 140 characters",
   "body_html": "string, useful factual article as <p> tags, length appropriate to the available facts, with supported context woven in naturally; headings only when helpful",
-  "fb_caption": "string, Facebook photo caption: lead with a strong first-line curiosity-gap hook (1-2 sentences + a relevant emoji), then a short genuine comment invite such as 'Would you change your plans?' or 'What would you do?' — no hashtags, no URL, no 'Full story', no 'link in bio', no 'comment for a chance to win' bait. Name the real place, attraction, or subject clearly, and make clear that a specific concrete detail exists (a price, a date, a name, a number) — but hold that detail back rather than stating it outright. Example direction: 'Disney just changed something about Lightning Lane pricing this week — would this change your park plan?' rather than stating the new price. The curiosity gap must point at something specific and true from the story; never invent stakes the article does not support.",
+  "fb_caption": "string, 1-2 clear sentences, 25-45 words, following SOCIAL PREVIEW RULES. Name the real place/topic, explain the relevance, and leave the detailed answer or planning breakdown on the website. No URL, hashtags, generic comment invite, or invented stakes.",
   "pin_title": "string, under 100 characters, descriptive and keyword-rich for Pinterest search/saves (favor clarity over punchiness; include the place or topic plus a planning angle, e.g. 'Magic Kingdom Lightning Lane price change — what to know')",
   "pin_description": "string, 1-2 sentences, under 500 characters, written for Pinterest search: naturally include Florida + topic keywords a traveler might type (park/beach/cruise/city + planning intent) without keyword-stuffing or hype",
   "image_subject": "specific concrete visual subject for this exact article, or null when skipped",

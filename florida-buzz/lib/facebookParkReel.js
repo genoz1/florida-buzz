@@ -1,3 +1,4 @@
+const { compactSocialPreview } = require('./socialPreview');
 'use strict';
 
 /**
@@ -326,12 +327,8 @@ function parkReelSpokenOpener(article = {}, mode = PARK_REEL_MODE_TIP) {
 function spokenScriptFromArticle(article, mode = PARK_REEL_MODE_TIP) {
   if (article?.spoken) return ensureSiteCtaSpoken(article.spoken);
   const title = String(article?.title || 'Florida theme parks').trim();
-  const dek = String(article?.dek || '').trim();
-  const body = dek || (
-    normalizeParkReelMode(mode) === PARK_REEL_MODE_DISNEY_NEWS
-      ? 'Here is what park fans need to know.'
-      : 'Worth knowing before your next park day.'
-  );
+  // Narrate the social preview, not the complete article synopsis.
+  const body = compactSocialPreview(String(article?.fb_caption || ''));
   const opener = parkReelSpokenOpener(article, mode);
   return ensureSiteCtaSpoken(`[curious] ${opener} ${title}. ${body}`);
 }

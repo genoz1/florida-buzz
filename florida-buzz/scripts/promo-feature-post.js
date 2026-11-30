@@ -1,3 +1,4 @@
+const { SOCIAL_PREVIEW_POLICY } = require('../lib/socialPreview');
 require('dotenv').config();
 const { supabase, storeGeneratedImage } = require('../lib/supabase');
 const { generateStructuredText } = require('../lib/aiText');
@@ -106,6 +107,8 @@ data — a real number, a specific park or restaurant name, a real feature — r
 a vague tease like "you won't believe this tool." A grounded, specific hook creates
 real curiosity; a vague one just reads as hype. Never imply the tool does something it
 doesn't actually do.
+
+${SOCIAL_PREVIEW_POLICY}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble:
 {

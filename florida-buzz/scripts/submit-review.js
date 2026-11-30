@@ -1,3 +1,4 @@
+const { SOCIAL_PREVIEW_POLICY } = require('../lib/socialPreview');
 // Takes the form data posted to /admin/submit-review (passed in via env vars,
 // since this runs as a detached background process — see routes/main.js for
 // why) and turns it into a published, first-person review article. Mirrors
@@ -74,6 +75,8 @@ CRITICAL RULES:
 - Tone: warm, honest, conversational — like a knowledgeable friend telling you about a place
   they actually know well, not a press release or a generic listicle.
 - Never claim any special access, insider status, or affiliation with Disney.
+
+${SOCIAL_PREVIEW_POLICY}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble. Schema:
 {

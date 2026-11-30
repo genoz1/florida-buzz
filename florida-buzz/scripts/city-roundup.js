@@ -1,3 +1,4 @@
+const { SOCIAL_PREVIEW_POLICY } = require('../lib/socialPreview');
 require('dotenv').config();
 const { supabase } = require('../lib/supabase');
 const { generateStructuredText } = require('../lib/aiText');
@@ -121,6 +122,8 @@ title or meta_title, even if one of the source articles below has a date in its 
 The exact current date range gets added automatically after you write the title — if you
 also include one, it will appear twice. Just write "This Week"/"This Weekend" and the city
 name, nothing more specific than that.
+
+${SOCIAL_PREVIEW_POLICY}
 
 Respond ONLY with valid JSON, no markdown fences, no preamble. Schema:
 {

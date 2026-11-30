@@ -56,14 +56,14 @@ test('article Facebook captions strip Full story suffix and do not invent park-d
   assert.doesNotMatch(seasonal, /park day|tell us below/i);
 });
 
-test('Instagram captions are comment-first and include the real story URL', () => {
+test('Instagram previews include the real story URL without a generic comment prompt', () => {
   const articleUrl = 'https://thefloridabuzz.com/article/lightning-lane';
   const caption = toInstagramCaption(
     'Disney just changed something about Lightning Lane pricing this week. Full story ↓',
     'theme-parks',
     articleUrl
   );
-  assert.match(caption, /Comment below|would you do/i);
+  assert.doesNotMatch(caption, /What would you do\? Comment below/i);
   assert.match(caption, /Full story:\nhttps:\/\/thefloridabuzz\.com\/article\/lightning-lane/);
   assert.doesNotMatch(caption, /link in bio/i);
   assert.match(caption, /#DisneyWorld/);
@@ -86,8 +86,8 @@ test('Threads posts lead with conversation and keep the link secondary', () => {
   const linkIndex = text.indexOf('https://thefloridabuzz.com/article/lightning-lane');
   assert.ok(linkIndex > 0);
   assert.ok(text.indexOf('Lightning Lane') < linkIndex);
-  assert.match(text, /Agree or push back/i);
-  assert.doesNotMatch(text, /Full story/i);
+  assert.doesNotMatch(text, /Agree or push back/i);
+  assert.match(text, /Full story:\nhttps:\/\/thefloridabuzz\.com/);
 });
 
 test('Pinterest pin copy gains search context when the AI title is weak', () => {

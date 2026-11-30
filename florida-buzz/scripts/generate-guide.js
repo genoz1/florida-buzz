@@ -1,3 +1,4 @@
+const { SOCIAL_PREVIEW_POLICY } = require('../lib/socialPreview');
 require('dotenv').config();
 const { supabase } = require('../lib/supabase');
 const { generateStructuredTextWithResearch } = require('../lib/aiText');
@@ -390,13 +391,15 @@ guess a URL. Supply the supporting pages in sources. Distinguish a researched gu
 from firsthand experience; do not claim personal visits or human review. Do not include
 tool citation indices, footnote markers or raw research annotations in the HTML.
 
+${SOCIAL_PREVIEW_POLICY}
+
 Respond ONLY with valid JSON, no markdown fences, no preamble. Schema:
 {
   "title": "string, under 70 characters",
   "dek": "string, one-sentence subhead, under 140 characters",
   "body_html": "string, well-structured guide as HTML using <p>, <h3>, and <ul>/<li> as needed, 500-900 words, ends with a brief practical tip or takeaway",
   "sources": [{ "title": "supporting official page title", "url": "exact URL consulted during research" }],
-  "fb_caption": "string, Facebook photo caption: 1-2 punchy sentences plus a relevant emoji, then a short genuine comment invite (e.g. 'Which tip would you use first?') — no hashtags, no URL, no 'Full guide' / link teases",
+  "fb_caption": "string, Facebook photo caption: 1-2 sentences, 25-45 words, following SOCIAL PREVIEW RULES: identify the planning problem and what the guide helps decide; at most one useful fact, with the steps and full answer on the website. No URL, hashtags, or generic comment invite",
   "pin_title": "string, under 100 characters, descriptive and keyword-rich for Pinterest search/saves (place/topic + planning angle)",
   "pin_description": "string, 1-2 sentences, under 500 characters, written for Pinterest search with natural Florida + topic keywords"
 }`;

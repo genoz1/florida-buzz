@@ -11,6 +11,8 @@ const {
 
 const { trackSocialUrl, trackSocialText, facebookTrackingAccount } = require('./socialTracking');
 
+const { compactSocialPreview } = require('./socialPreview');
+
 const GRAPH_BASE = 'https://graph.facebook.com/v19.0';
 
 /**
@@ -174,6 +176,7 @@ async function postToFacebookPage({
   link = trackSocialUrl(link, tracking);
   message = trackSocialText(message, tracking);
   firstCommentText = trackSocialText(firstCommentText, tracking);
+  if (/\/article\//.test(String(link || ''))) message = compactSocialPreview(message);
   let postMessage = message;
   if ((pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') && link) {
     postMessage = formatTipsPageCaption({ message, link });
