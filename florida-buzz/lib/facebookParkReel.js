@@ -1,5 +1,5 @@
-const { compactSocialPreview } = require('./socialPreview');
 'use strict';
+const { compactSocialPreview } = require('./socialPreview');
 
 /**
  * Inexpensive Disney / theme-park Reel path for Facebook discovery.
