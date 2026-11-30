@@ -60,6 +60,16 @@ function getScheduleFlags(env = process.env) {
         || hasRequiredConfig(env, ['THREADS_USER_ID', 'THREADS_ACCESS_TOKEN'])
         || hasRequiredConfig(env, ['PINTEREST_ACCESS_TOKEN', 'PINTEREST_BOARD_ID'])
       ),
+    // Extra evergreen tip posts for Disney World Tips Daily only.
+    // On when the tips Page is configured (and not explicitly disabled).
+    facebookTipsBoost: hasRequiredConfig(env, [
+      'FB_TIPS_PAGE_ID',
+      'FB_TIPS_PAGE_ACCESS_TOKEN',
+      'SUPABASE_URL',
+      'SUPABASE_SERVICE_KEY',
+    ])
+      && env.FB_TIPS_PAGE_ENABLED !== 'false'
+      && env.FB_TIPS_PAGE_ENABLED !== '0',
   };
 }
 

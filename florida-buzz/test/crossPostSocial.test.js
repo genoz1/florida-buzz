@@ -40,6 +40,9 @@ test('guides, promo, engagement, city roundup, and boost wire cross-posting', ()
   assert.match(city, /crossPostToOtherChannels/);
   assert.match(boost, /crossPostToOtherChannels/);
   assert.match(schedule, /socialChannelBoost/);
+  assert.match(schedule, /facebookTipsBoost/);
   assert.match(server, /social-channel-boost\.js/);
+  assert.match(server, /facebook-tips-boost\.js/);
   assert.match(server, /0 9,13,20/);
+  assert.match(server, /0 8,12,17 \* \* \*/);
 });

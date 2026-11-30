@@ -502,3 +502,16 @@ if (scheduleFlags.socialChannelBoost) {
 } else {
   console.log('Social channel boost NOT scheduled — set Supabase plus at least one of Instagram, Threads, or Pinterest credentials.');
 }
+
+// Extra tip posts for Disney World Tips Daily — community tips cadence
+// (guides/engagement/tip Reels already route there; this adds midday tip volume).
+if (scheduleFlags.facebookTipsBoost) {
+  // Spaced away from promo (9/1/8), tip Reel (10:30), and engagement (1:30).
+  cron.schedule('0 8,12,17 * * *', () => {
+    console.log('Running scheduled Facebook tips boost (Disney World Tips Daily)...');
+    runScheduledCommand('facebook tips boost', 'node scripts/facebook-tips-boost.js');
+  }, { timezone: 'America/New_York' });
+  console.log('Facebook tips boost scheduled: 8am / 12pm / 5pm Eastern (Tips Page only).');
+} else {
+  console.log('Facebook tips boost NOT scheduled — set FB_TIPS_PAGE_ID + FB_TIPS_PAGE_ACCESS_TOKEN (+ Supabase).');
+}

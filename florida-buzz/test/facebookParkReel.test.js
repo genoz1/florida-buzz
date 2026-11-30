@@ -79,7 +79,8 @@ describe('facebookParkReel voice + captions', () => {
       category: 'theme-parks',
     }, PARK_REEL_MODE_TIP);
     const plain = stripAudioTags(spoken);
-    assert.match(plain, /^Here's another Disney tip from The Florida Buzz\./i);
+    assert.match(plain, /^Here's another Disney tip\./i);
+    assert.doesNotMatch(plain, /Here's another Disney tip from The Florida Buzz/i);
     assert.match(spoken, /Lightning Lane hit record highs/i);
     assert.match(plain, /TheFloridaBuzz\.com/i);
     assert.match(spoken, /\[[^\]]+\]/);
@@ -97,7 +98,11 @@ describe('facebookParkReel voice + captions', () => {
     assert.equal(parkBrandFromArticle({ title: 'Disney Cruise transfers', category: 'cruises' }).label, 'Disney Cruise');
     assert.match(
       parkReelSpokenOpener({ title: 'Universal Orlando VIP Experience' }, PARK_REEL_MODE_TIP),
-      /Here's another Universal tip from The Florida Buzz\./i
+      /Here's another Universal tip\./i
+    );
+    assert.doesNotMatch(
+      parkReelSpokenOpener({ title: 'Universal Orlando VIP Experience' }, PARK_REEL_MODE_TIP),
+      /from The Florida Buzz/i
     );
   });
 
@@ -110,16 +115,16 @@ describe('facebookParkReel voice + captions', () => {
 
     const comment = parkReelFirstComment({ slug: 'lightning-lane-record-highs-worth-it' });
     assert.match(comment, /thefloridabuzz\.com\/article\/lightning-lane-record-highs-worth-it/i);
-    assert.match(comment, /Tips and tricks/i);
+    assert.match(comment, /Full tip:/i);
 
     const guideComment = parkReelFirstComment({
       slug: 'disney-world-trip-itinerary-framework',
       is_evergreen: true,
     });
-    assert.match(guideComment, /Full tips and tricks/i);
+    assert.match(guideComment, /Full tip:/i);
     assert.match(
       buildReelCaption({ title: 'Disney boat tips', dek: 'Keep docks moving', category: 'theme-parks' }),
-      /Here's another Disney tip from The Florida Buzz/i
+      /Disney tip: save this Disney move/i
     );
     const tipCaption = buildReelCaption({
       title: 'Single Rider queues',
@@ -127,7 +132,7 @@ describe('facebookParkReel voice + captions', () => {
       slug: 'disney-world-single-rider-queues',
       category: 'theme-parks',
     });
-    assert.match(tipCaption, /Full story:\s*https:\/\/thefloridabuzz\.com\/article\/disney-world-single-rider-queues/i);
+    assert.match(tipCaption, /Full tip:\nhttps:\/\/thefloridabuzz\.com\/article\/disney-world-single-rider-queues/i);
     assert.doesNotMatch(tipCaption, /More at thefloridabuzz\.com\s*$/i);
     const newsCaption = buildReelCaption({
       title: 'Lightning Lane prices',

@@ -4,17 +4,22 @@
  * Dual Facebook Page routing for Florida Buzz.
  *
  * - main  → Florida Buzz (news, brand, site tools)
- * - tips  → Disney tips page (guides / tips & tricks), still linking to
- *           thefloridabuzz.com tip/guide URLs
+ * - tips  → Disney tips community Page (guides / tips & tricks), still linking
+ *           to thefloridabuzz.com tip/guide URLs
  *
  * Until FB_TIPS_PAGE_ID + FB_TIPS_PAGE_ACCESS_TOKEN are set, everything
  * keeps posting to the main Florida Buzz Page (no behavior change).
  */
 
+const { COMMENT_CTA_RE, stripStorySuffix } = require('./socialCopy');
+
 const TIPS_PAGE_DEFAULT_NAME = 'Disney World Tips Daily';
 
 const TIP_CONTENT_RE =
   /\b(tips?|tricks?|how[\s-]?to|guide|hack|planning|itinerary|rope\s*drop|genie\+|lightning\s*lane|packing|checklist|strategy|etiquette)\b/i;
+
+const NEWS_BRAND_OPENER_RE =
+  /^(here'?s\s+(?:another|the\s+latest)\s+.+?\s+from\s+the\s+florida\s+buzz[.!]?\s*)/i;
 
 function envFlag(name, env = process.env) {
   const raw = env[name];
@@ -95,7 +100,7 @@ function resolveFacebookPageTargets(content = {}, env = process.env) {
 
   // Engagement / tip park reels / evergreen guides → tips page when live.
   const kind = String(content.kind || content.contentKind || '').toLowerCase();
-  if (['engagement', 'tip_reel', 'guide'].includes(kind) || looksLikeTipContent(content)) {
+  if (['engagement', 'tip_reel', 'guide', 'tips_boost'].includes(kind) || looksLikeTipContent(content)) {
     return tipsPageEnabled(env) ? ['tips'] : ['main'];
   }
 
@@ -113,14 +118,50 @@ function resolveFacebookPageConfigs(content = {}, env = process.env) {
 }
 
 /**
- * Tip-page caption framing: keep it tippy, always include Florida Buzz tip URL.
+ * Strip news-brand framing so the Tips Page reads like a tips community,
+ * not a Florida Buzz press page. Keep the useful tip text.
+ */
+function scrubTipsPageBody(message = '') {
+  let body = stripStorySuffix(message);
+  body = body
+    .replace(NEWS_BRAND_OPENER_RE, '')
+    .replace(/\bfrom The Florida Buzz\b/gi, '')
+    .replace(/\bThe Florida Buzz\s*[—–-]\s*/gi, '')
+    .replace(/\bHere's another ([^.!\n]+?) tip from The Florida Buzz\b/gi, 'Disney tip')
+    .replace(/\bHere's the latest Disney news from The Florida Buzz\b/gi, 'Disney update')
+    .replace(/\bFollow Florida Buzz\.?\b/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return body;
+}
+
+const TIP_ENGAGE_RE =
+  /\b(would you|save this|try this|worth it|react|tap |comment|agree|what do you|what would you)\b/i;
+
+/**
+ * Tip-page caption: community tips voice + soft Florida Buzz tip URL.
+ * Example feel: useful tip → quick question → "Full tip:" link
  */
 function formatTipsPageCaption({ message, link, title } = {}) {
-  const body = String(message || title || '').trim();
+  let body = scrubTipsPageBody(message || title || '');
+  if (!body && title) body = String(title).trim();
+
+  if (body && !TIP_ENGAGE_RE.test(body) && !COMMENT_CTA_RE.test(body)) {
+    body = `${body}\n\nWould you use this on your next Disney trip?`;
+  }
+
   const url = String(link || '').trim();
   if (!url) return body;
   if (body.includes(url)) return body;
-  return `${body}\n\nFull tip on Florida Buzz:\n${url}`;
+  // Soft destination line — site brand only at the link, not in the tip voice.
+  return `${body}\n\nFull tip:\n${url}`;
+}
+
+/** First-comment / caption link line for tips Page posts. */
+function tipsPageLinkLine(link) {
+  const url = String(link || '').trim();
+  if (!url) return '';
+  return `Full tip:\n${url}`;
 }
 
 module.exports = {
@@ -131,8 +172,10 @@ module.exports = {
   looksLikeTipContent,
   resolveFacebookPageConfigs,
   resolveFacebookPageTargets,
+  scrubTipsPageBody,
   tipsPageConfigured,
   tipsPageDisplayName,
   tipsPageEnabled,
+  tipsPageLinkLine,
   envFlag,
 };

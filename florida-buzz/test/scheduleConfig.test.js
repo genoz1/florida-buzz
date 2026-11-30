@@ -142,6 +142,23 @@ test('social channel boost turns on with Supabase plus any non-Facebook publishe
   }).socialChannelBoost, true);
 });
 
+test('Facebook tips boost turns on only when tips Page + Supabase are configured', () => {
+  assert.equal(getScheduleFlags({}).facebookTipsBoost, false);
+  assert.equal(getScheduleFlags({
+    FB_TIPS_PAGE_ID: 'tips',
+    FB_TIPS_PAGE_ACCESS_TOKEN: 'token',
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SERVICE_KEY: 'configured',
+  }).facebookTipsBoost, true);
+  assert.equal(getScheduleFlags({
+    FB_TIPS_PAGE_ID: 'tips',
+    FB_TIPS_PAGE_ACCESS_TOKEN: 'token',
+    SUPABASE_URL: 'https://example.supabase.co',
+    SUPABASE_SERVICE_KEY: 'configured',
+    FB_TIPS_PAGE_ENABLED: 'false',
+  }).facebookTipsBoost, false);
+});
+
 test('Facebook feed drain crons cover ~15 minute daytime slots without automate hours', () => {
   assert.equal(FACEBOOK_FEED_DRAIN_CRONS.length, 3);
   assert.deepEqual(

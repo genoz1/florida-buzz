@@ -15,13 +15,26 @@ Suggested Page name: **Disney World Tips Daily**
 | --- | --- | --- |
 | Evergreen guides / tip stories | Disney tips Page | `thefloridabuzz.com/article/...` tip/guide |
 | Tip park Reels | Disney tips Page | Florida Buzz article |
-| Engagement this-or-that | Disney tips Page | Florida Buzz homepage / tip URL |
+| Engagement this-or-that (Disney park choices) | Disney tips Page | Florida Buzz homepage / tip URL |
+| Tips boost (extra evergreen tips, 3×/day) | Disney tips Page | Florida Buzz tip/guide URL |
 | News articles | Florida Buzz | Florida Buzz article |
 | Brand / newsletter promos | Florida Buzz | Florida Buzz |
 | Disney-news Reels | Florida Buzz | Florida Buzz article |
 
 Until `FB_TIPS_PAGE_ID` + `FB_TIPS_PAGE_ACCESS_TOKEN` are set, everything
 keeps posting to Florida Buzz only.
+
+## Community tips voice
+
+Tips Page captions are scrubbed of news-brand openers (“from The Florida Buzz”,
+“Here’s the latest…”) and framed like a tips community:
+
+1. Useful tip text  
+2. Light engage prompt (“Would you try this?”)  
+3. Soft link line: `Full tip:` + thefloridabuzz.com URL  
+
+Automatic cadence on the Tips Page (Eastern): tip Reel 10:30am, tips boost
+8am / 12pm / 5pm, engagement ~1:30pm, plus guides as they publish.
 
 ## Step 1 — Create the Page
 
@@ -93,10 +106,17 @@ postToRoutedFacebookPages(
 "
 ```
 
-Then post one real evergreen guide or tip Reel and confirm:
+Or boost one tip manually:
 
-- it landed on **Disney World Tips Daily**
-- caption includes a Florida Buzz tip/guide URL
+```bash
+DRY_RUN=true node scripts/facebook-tips-boost.js
+node scripts/facebook-tips-boost.js
+```
+
+Then confirm a real evergreen guide / tip Reel / tips boost:
+
+- landed on **Disney World Tips Daily**
+- caption feels tippy (not news-brand), with a Florida Buzz tip/guide URL
 - Florida Buzz news still lands on the main Page
 
 ## Troubleshooting

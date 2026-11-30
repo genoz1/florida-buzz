@@ -6,6 +6,7 @@ const {
   formatTipsPageCaption,
   getFacebookPageCredentials,
   resolveFacebookPageConfigs,
+  tipsPageLinkLine,
 } = require('./facebookPages');
 
 const GRAPH_BASE = 'https://graph.facebook.com/v19.0';
@@ -172,9 +173,7 @@ async function postToFacebookPage({
   const resolveFirstComment = () => {
     if (firstCommentText) return firstCommentText;
     if (pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') {
-      return linkCommentKind === 'guide' || linkCommentKind === 'article'
-        ? `Full tip on Florida Buzz:\n${link}`
-        : firstCommentMessage(link, linkCommentKind);
+      return tipsPageLinkLine(link) || firstCommentMessage(link, linkCommentKind);
     }
     return firstCommentMessage(link, linkCommentKind);
   };

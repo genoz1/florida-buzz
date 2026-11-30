@@ -311,7 +311,7 @@ function parkBrandFromArticle(article = {}) {
 
 /**
  * Cold open by mode:
- * tip → "Here's another Disney tip from The Florida Buzz."
+ * tip → "Here's another Disney tip." (tips-community voice; site CTA at end)
  * disney-news → "Here's the latest Disney news from The Florida Buzz."
  */
 function parkReelSpokenOpener(article = {}, mode = PARK_REEL_MODE_TIP) {
@@ -319,7 +319,8 @@ function parkReelSpokenOpener(article = {}, mode = PARK_REEL_MODE_TIP) {
     return 'Here\'s the latest Disney news from The Florida Buzz.';
   }
   const { label } = parkBrandFromArticle(article);
-  return `Here's another ${label} tip from The Florida Buzz.`;
+  // Tips Page voice: lead with the tip, not the media brand.
+  return `Here's another ${label} tip.`;
 }
 
 function spokenScriptFromArticle(article, mode = PARK_REEL_MODE_TIP) {
@@ -765,7 +766,8 @@ function buildReelCaption(article, mode = PARK_REEL_MODE_TIP, siteUrl) {
     return `${base}\n\nHere's the latest Disney news from The Florida Buzz — would you use this tip on your next trip?\n\nFull story: ${storyUrl}`;
   }
   const { label } = parkBrandFromArticle(article);
-  return `${base}\n\nHere's another ${label} tip from The Florida Buzz — save this for your next trip.\n\nFull story: ${storyUrl}`;
+  // Tips-community caption (Tips Page): useful tip + question + soft Florida Buzz link.
+  return `${base}\n\nDisney tip: save this ${label} move for your next park day.\n\nWould you try this?\n\nFull tip:\n${storyUrl}`;
 }
 
 function articlePermalink(article, siteUrl = process.env.SITE_URL || 'https://thefloridabuzz.com') {
@@ -781,10 +783,7 @@ function parkReelFirstComment(article, siteUrl, mode = PARK_REEL_MODE_TIP) {
   if (normalizeParkReelMode(mode) === PARK_REEL_MODE_DISNEY_NEWS) {
     return `Read the full Disney story on TheFloridaBuzz.com:\n${link}`;
   }
-  if (isTipsOrGuideContent(article)) {
-    return `Full tips and tricks on TheFloridaBuzz.com:\n${link}`;
-  }
-  return `Tips and tricks + the full story on TheFloridaBuzz.com:\n${link}`;
+  return `Full tip:\n${link}`;
 }
 
 /**

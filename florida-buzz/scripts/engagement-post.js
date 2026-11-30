@@ -34,7 +34,32 @@ async function getRecentTopics(limit = 15) {
 }
 
 async function generateThisOrThat(recentTopics) {
-  const system = `You write short, fun "this or that" engagement posts for The
+  const { tipsPageEnabled } = require('../lib/facebookPages');
+  const disneyTipsMode = tipsPageEnabled();
+  const system = disneyTipsMode
+    ? `You write short, fun "this or that" engagement posts for a Disney World
+tips community Facebook Page (not a news brand). These posts ask readers to
+vote between two Disney/Universal Orlando park-day choices using a REACTION,
+not a comment. Reacting is lower-friction than typing.
+
+Format rules:
+- Open with a strong first-line hook naming a real park choice in under ~80
+  characters (rope drop vs late entry, Lightning Lane vs standby, Magic
+  Kingdom vs EPCOT day, snack vs sit-down, etc.).
+- Two options only, each paired with a DIFFERENT native reaction emoji —
+  e.g. "❤️ for rope drop, 👍 for a later start". Never ask people to comment
+  their pick; always ask them to react.
+- End with a short reaction CTA like "React with your pick!" or "Tap ❤️ or 👍".
+- No hashtags. No "Florida Buzz" media branding in the tip voice.
+- Keep it under 280 characters before any site line we append later.
+- Do not repeat or closely overlap recent topics listed below.
+
+Respond ONLY with valid JSON, no markdown fences, no preamble:
+{
+  "topic": "short internal label, e.g. 'rope-drop-vs-late-entry'",
+  "message": "the full post text, ready to publish as-is"
+}`
+    : `You write short, fun "this or that" engagement posts for The
 Florida Buzz, a Florida travel and lifestyle Facebook page. These posts ask
 readers to vote between two Florida-related options — beaches, theme parks,
 food, wildlife, road trips, etc. — using a REACTION, not a comment. Reacting
@@ -88,12 +113,16 @@ async function run() {
   console.log(`Message:\n${post.message}`);
 
   const siteUrl = (process.env.SITE_URL || 'https://thefloridabuzz.com').replace(/\/$/, '');
+  const { tipsPageEnabled } = require('../lib/facebookPages');
+  const disneyTipsMode = tipsPageEnabled();
   // Every social post needs a path back to the site. Keep the reaction CTA
   // first; append the homepage URL in the caption (first_comment is broken
-  // without comment permission).
+  // without comment permission). Tips Page voice stays tippy, not news-brand.
   const messageWithLink = post.message.includes(siteUrl)
     ? post.message
-    : `${post.message}\n\nMore Florida news: ${siteUrl}`;
+    : disneyTipsMode
+      ? `${post.message}\n\nMore park tips: ${siteUrl}`
+      : `${post.message}\n\nMore Florida news: ${siteUrl}`;
 
   const feedGate = isNonArticleFacebookAllowed();
   if (!feedGate.ok) {
