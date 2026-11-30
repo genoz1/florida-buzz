@@ -258,6 +258,9 @@ async function run() {
       fbCaption: roundup.fb_caption,
       imageUrl,
       dryRun: DRY_RUN,
+      kind: 'city_roundup',
+      // City roundups stay off Pinterest (Disney World Tips Daily eligibility).
+      platforms: ['instagram', 'threads'],
     });
     postCount += 1;
   }

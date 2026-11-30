@@ -75,31 +75,51 @@ function toThreadsPost(fbCaption, articleUrl) {
 }
 
 /**
- * Light Pinterest SEO cleanup: keep AI copy, ensure Florida/search context
- * without keyword stuffing or changing image rules.
+ * Light Pinterest SEO cleanup. disneyTipsMode (Disney World Tips Daily) keeps
+ * titles tippy / planning-focused instead of generic Florida travel suffixes.
  */
-function normalizePinCopy({ pin_title, pin_description, category = null, title = null } = {}) {
+function normalizePinCopy({
+  pin_title,
+  pin_description,
+  category = null,
+  title = null,
+  disneyTipsMode = false,
+} = {}) {
   let pinTitle = String(pin_title || '').trim();
   let pinDescription = String(pin_description || '').trim();
 
   if (!pinTitle && title) pinTitle = String(title).trim().slice(0, 100);
 
-  if (pinTitle && !/florida|disney|universal|orlando|cruise|beach|miami|tampa|key west/i.test(pinTitle)) {
-    const suffix =
-      category === 'cruises'
-        ? ' | Florida Cruise Tips'
-        : category === 'beaches'
-          ? ' | Florida Beaches'
-          : category === 'theme-parks'
-            ? ' | Florida Theme Parks'
-            : ' | Florida Travel';
-    const next = `${pinTitle}${suffix}`;
-    if (next.length <= 100) pinTitle = next;
+  if (disneyTipsMode) {
+    if (pinTitle && !/disney|magic kingdom|epcot|hollywood|animal kingdom|wdw|orlando/i.test(pinTitle)) {
+      const next = `${pinTitle} | Disney World Tip`;
+      if (next.length <= 100) pinTitle = next;
+    }
+    if (pinDescription && !/disney|plan|trip|park|tip|rope drop|lightning|resort|dining/i.test(pinDescription)) {
+      pinDescription = `${pinDescription} Useful Disney World planning tip from The Florida Buzz.`.trim();
+    }
+    if (pinDescription && !/florida buzz|thefloridabuzz\.com/i.test(pinDescription)) {
+      pinDescription = `${pinDescription} Full tip on TheFloridaBuzz.com.`.trim();
+    }
+  } else {
+    if (pinTitle && !/florida|disney|universal|orlando|cruise|beach|miami|tampa|key west/i.test(pinTitle)) {
+      const suffix =
+        category === 'cruises'
+          ? ' | Florida Cruise Tips'
+          : category === 'beaches'
+            ? ' | Florida Beaches'
+            : category === 'theme-parks'
+              ? ' | Florida Theme Parks'
+              : ' | Florida Travel';
+      const next = `${pinTitle}${suffix}`;
+      if (next.length <= 100) pinTitle = next;
+    }
+
+    if (pinDescription && !/florida|plan|trip|visit|park|beach|cruise/i.test(pinDescription)) {
+      pinDescription = `${pinDescription} Useful for planning a Florida trip.`.trim();
+    }
   }
 
-  if (pinDescription && !/florida|plan|trip|visit|park|beach|cruise/i.test(pinDescription)) {
-    pinDescription = `${pinDescription} Useful for planning a Florida trip.`.trim();
-  }
   if (pinDescription.length > 500) pinDescription = pinDescription.slice(0, 497).trimEnd() + '...';
   if (pinTitle.length > 100) pinTitle = pinTitle.slice(0, 97).trimEnd() + '...';
 

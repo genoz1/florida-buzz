@@ -9,7 +9,6 @@ const { generateStructuredText } = require('../lib/aiText');
 const { review: reviewSchema } = require('../lib/aiSchemas');
 const { validateReview } = require('../lib/contentValidation');
 const { generateArticleImage } = require('../lib/imageGen');
-const { createPin } = require('../lib/pinterest');
 const { createPost: createInstagramPost } = require('../lib/instagram');
 const { createPost: createThreadsPost } = require('../lib/threads');
 const { postToFacebookPage } = require('../lib/facebook');
@@ -165,11 +164,21 @@ async function run() {
 
   await postToFacebookPage({ message: review.fb_caption, link: articleUrl, imageUrl: finalImage, dryRun: DRY_RUN });
 
-  if (process.env.PINTEREST_ACCESS_TOKEN && process.env.PINTEREST_BOARD_ID && finalImage) {
-    try {
-      await createPin({ imageUrl: finalImage, title: review.pin_title, description: review.pin_description, link: articleUrl });
-    } catch (err) {
-      console.error(`[error] Pinterest post failed: ${err.message}`);
+  {
+    const { publishArticlePin } = require('../lib/pinterestPublish');
+    const pinResult = await publishArticlePin({
+      slug,
+      title: review.title || subjectName,
+      pin_title: review.pin_title,
+      pin_description: review.pin_description,
+      fb_caption: review.fb_caption,
+      category: review.category || 'theme-parks',
+      imageUrl: finalImage,
+      is_evergreen: true,
+      kind: 'guide',
+    }, { dryRun: DRY_RUN });
+    if (pinResult.status !== 'posted' && pinResult.status !== 'dry_run') {
+      console.log(`  [skip] Pinterest — ${pinResult.reason || pinResult.status}.`);
     }
   }
 

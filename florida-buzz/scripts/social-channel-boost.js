@@ -6,24 +6,33 @@ require('dotenv').config();
  *
  * Safety:
  * - At most one story per run
- * - Skips stories already logged as successful on that platform in the last 5 days
- * - Requires a real image_url
+ * - Each platform is checked independently before posting/retrying
+ * - Pinterest only for Walt Disney World planning content (shared eligibility)
+ * - Requires a real image_url (never like-and-subscribe for Pins)
  *
  *   DRY_RUN=true node scripts/social-channel-boost.js
  *   node scripts/social-channel-boost.js
  */
 
 const { supabase } = require('../lib/supabase');
-const { crossPostToOtherChannels } = require('../lib/crossPostSocial');
+const { createPost: createInstagramPost } = require('../lib/instagram');
+const { createPost: createThreadsPost } = require('../lib/threads');
+const {
+  toInstagramCaption,
+  toThreadsPost,
+} = require('../lib/socialCopy');
+const { isPinterestEligible } = require('../lib/pinterestEligibility');
+const { publishArticlePin, wasRecentlyPinned } = require('../lib/pinterestPublish');
 
 const DRY_RUN = process.env.DRY_RUN === 'true';
 const SITE_URL = (process.env.SITE_URL || 'https://thefloridabuzz.com').replace(/\/$/, '');
 const LOOKBACK_DAYS = 14;
 const COOLDOWN_DAYS = 5;
+const PINTEREST_COOLDOWN_DAYS = 30;
 
-async function recentlyPostedSlugs(platform) {
+async function recentlyPostedSlugs(platform, days = COOLDOWN_DAYS) {
   if (!supabase) return new Set();
-  const since = new Date(Date.now() - COOLDOWN_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from('post_log')
     .select('detail')
@@ -41,6 +50,10 @@ async function recentlyPostedSlugs(platform) {
   return slugs;
 }
 
+/**
+ * Prefer a story that still needs at least one channel. Platforms are retried
+ * independently — a prior Pinterest success does not block IG/Threads.
+ */
 async function pickCandidate() {
   if (!supabase) return null;
   const since = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -56,49 +69,118 @@ async function pickCandidate() {
   const [igRecent, thRecent, pinRecent] = await Promise.all([
     recentlyPostedSlugs('instagram'),
     recentlyPostedSlugs('threads'),
-    recentlyPostedSlugs('pinterest'),
+    recentlyPostedSlugs('pinterest', PINTEREST_COOLDOWN_DAYS),
   ]);
 
-  // Prefer stories missing from at least two non-FB channels.
   const scored = data
     .filter((row) => row.image_url && row.slug)
     .map((row) => {
       const slug = String(row.slug).toLowerCase();
-      let missing = 0;
-      if (!igRecent.has(slug)) missing += 1;
-      if (!thRecent.has(slug)) missing += 1;
-      if (!pinRecent.has(slug)) missing += 1;
-      return { row, missing, slug };
+      const needsIg = !igRecent.has(slug);
+      const needsTh = !thRecent.has(slug);
+      const pinEligible = isPinterestEligible({
+        ...row,
+        kind: row.is_evergreen ? 'guide' : 'news',
+      });
+      const needsPin = pinEligible && !pinRecent.has(slug);
+      const missing = [needsIg, needsTh, needsPin].filter(Boolean).length;
+      return {
+        row,
+        slug,
+        missing,
+        needsIg,
+        needsTh,
+        needsPin,
+      };
     })
-    .filter((entry) => entry.missing >= 2)
+    .filter((entry) => entry.missing >= 1)
     .sort((a, b) => b.missing - a.missing || String(b.row.published_at).localeCompare(String(a.row.published_at)));
 
-  return scored[0]?.row || null;
+  return scored[0] || null;
 }
 
 async function run() {
   console.log(`=== Social channel boost (IG/Threads/Pinterest) — ${new Date().toISOString()} ===`);
   if (DRY_RUN) console.log('DRY RUN: nothing will be posted.\n');
 
-  const article = await pickCandidate();
-  if (!article) {
+  const pick = await pickCandidate();
+  if (!pick) {
     console.log('  [skip] No recent photo article needs a non-Facebook boost.');
     console.log('\n=== Run complete ===');
     return { skipped: true, reason: 'no_candidate' };
   }
 
+  const article = pick.row;
+  const articleUrl = `${SITE_URL}/article/${article.slug}`;
   console.log(`  Boosting: ${article.title} (/article/${article.slug})`);
-  const results = await crossPostToOtherChannels({
-    slug: article.slug,
-    title: article.title,
-    category: article.category,
-    fbCaption: article.fb_caption || article.dek || article.title,
-    imageUrl: article.image_url,
-    dryRun: DRY_RUN,
-  });
+  console.log(`  Needs — IG:${pick.needsIg} Threads:${pick.needsTh} Pinterest:${pick.needsPin}`);
+
+  const results = { instagram: 'skipped', threads: 'skipped', pinterest: 'skipped' };
+  const photo = article.image_url;
+  const fbCaption = article.fb_caption || article.dek || article.title;
+
+  if (pick.needsIg) {
+    if (DRY_RUN) {
+      results.instagram = 'dry_run';
+    } else if (!process.env.INSTAGRAM_USER_ID) {
+      results.instagram = 'not_configured';
+    } else {
+      try {
+        await createInstagramPost({
+          imageUrl: photo,
+          caption: toInstagramCaption(fbCaption, article.category, articleUrl),
+        });
+        results.instagram = 'posted';
+      } catch (err) {
+        results.instagram = 'failed';
+        console.error(`  [error] Instagram: ${err.message}`);
+      }
+    }
+  }
+
+  if (pick.needsTh) {
+    if (DRY_RUN) {
+      results.threads = 'dry_run';
+    } else if (!process.env.THREADS_USER_ID) {
+      results.threads = 'not_configured';
+    } else {
+      try {
+        await createThreadsPost({
+          text: toThreadsPost(fbCaption, articleUrl),
+          imageUrl: photo,
+        });
+        results.threads = 'posted';
+      } catch (err) {
+        results.threads = 'failed';
+        console.error(`  [error] Threads: ${err.message}`);
+      }
+    }
+  }
+
+  if (pick.needsPin) {
+    if (!DRY_RUN && await wasRecentlyPinned(article.slug, { days: PINTEREST_COOLDOWN_DAYS })) {
+      results.pinterest = 'duplicate';
+    } else {
+      const pinResult = await publishArticlePin({
+        slug: article.slug,
+        title: article.title,
+        dek: article.dek,
+        category: article.category,
+        fb_caption: fbCaption,
+        imageUrl: photo,
+        is_evergreen: Boolean(article.is_evergreen),
+        kind: article.is_evergreen ? 'guide' : 'news',
+      }, { dryRun: DRY_RUN, cooldownDays: PINTEREST_COOLDOWN_DAYS });
+      results.pinterest = pinResult.status === 'posted'
+        ? 'posted'
+        : pinResult.status === 'dry_run'
+          ? 'dry_run'
+          : pinResult.reason || pinResult.status;
+    }
+  }
 
   console.log(`  Results: ${JSON.stringify(results)}`);
-  console.log(`  Site: ${SITE_URL}/article/${article.slug}`);
+  console.log(`  Site: ${articleUrl}`);
   console.log('\n=== Run complete ===');
   return { skipped: false, slug: article.slug, results };
 }

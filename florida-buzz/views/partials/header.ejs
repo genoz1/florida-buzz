@@ -20,6 +20,7 @@
   <meta property="og:type" content="<%= typeof ogType !== 'undefined' ? ogType : 'website' %>">
   <% if (typeof pageImage !== 'undefined' && pageImage) { %><meta property="og:image" content="<%= pageImage %>"><% } %>
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="p:domain_verify" content="7f176fa7f8cdc478354ee286f0c9b8eb"/>
 
   <% if (process.env.GA4_MEASUREMENT_ID) { %>
   <script async src="https://www.googletagmanager.com/gtag/js?id=<%= process.env.GA4_MEASUREMENT_ID %>"></script>

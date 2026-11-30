@@ -12,16 +12,32 @@ test('brandSocialImageUrl points at the shipped Like & Subscribe still', () => {
 
 test('crossPostToOtherChannels dry-run marks all requested platforms', async () => {
   const results = await crossPostToOtherChannels({
-    slug: 'demo-guide',
-    title: 'Demo Guide',
+    slug: 'magic-kingdom-rope-drop-tips',
+    title: 'Magic Kingdom rope drop tips',
     category: 'theme-parks',
+    fbCaption: 'A useful Disney World tip for shorter waits.',
+    imageUrl: 'https://thefloridabuzz.com/apple-touch-icon.png',
+    dryRun: true,
+    is_evergreen: true,
+    kind: 'guide',
+  });
+  assert.equal(results.instagram, 'dry_run');
+  assert.equal(results.threads, 'dry_run');
+  assert.equal(results.pinterest, 'dry_run');
+});
+
+test('crossPost skips Pinterest for non-WDW content while still dry-running IG/Threads', async () => {
+  const results = await crossPostToOtherChannels({
+    slug: 'clearwater-beach-guide',
+    title: 'Clearwater Beach weekend guide',
+    category: 'beaches',
     fbCaption: 'A useful Florida tip.',
     imageUrl: 'https://thefloridabuzz.com/apple-touch-icon.png',
     dryRun: true,
   });
   assert.equal(results.instagram, 'dry_run');
   assert.equal(results.threads, 'dry_run');
-  assert.equal(results.pinterest, 'dry_run');
+  assert.equal(results.pinterest, 'topic_excluded');
 });
 
 test('guides, promo, engagement, city roundup, and boost wire cross-posting', () => {
@@ -38,7 +54,8 @@ test('guides, promo, engagement, city roundup, and boost wire cross-posting', ()
   assert.match(promo, /crossPostToOtherChannels/);
   assert.match(engagement, /crossPostToOtherChannels/);
   assert.match(city, /crossPostToOtherChannels/);
-  assert.match(boost, /crossPostToOtherChannels/);
+  assert.match(boost, /publishArticlePin/);
+  assert.match(boost, /wasRecentlyPinned/);
   assert.match(schedule, /socialChannelBoost/);
   assert.match(schedule, /facebookTipsBoost/);
   assert.match(server, /social-channel-boost\.js/);

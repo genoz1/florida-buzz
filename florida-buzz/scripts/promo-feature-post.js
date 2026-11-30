@@ -4,11 +4,11 @@ const { generateStructuredText } = require('../lib/aiText');
 const { featurePromo: featurePromoSchema } = require('../lib/aiSchemas');
 const { validateFeaturePromo } = require('../lib/contentValidation');
 const { generateImage } = require('../lib/openai');
-const { createPin } = require('../lib/pinterest');
 const { createPost: createInstagramPost } = require('../lib/instagram');
 const { createPost: createThreadsPost } = require('../lib/threads');
 const { postToFacebookPage } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
+const { publishArticlePin } = require('../lib/pinterestPublish');
 
 const DRY_RUN = process.env.DRY_RUN === 'true';
 const SITE_URL = process.env.SITE_URL || 'https://thefloridabuzz.com';
@@ -184,12 +184,32 @@ async function run() {
       results.threads = false;
     }
 
-    try {
-      await createPin({ imageUrl, title: caption.pin_title, description: caption.pin_description, link: pageUrl });
-      results.pinterest = true;
-    } catch (err) {
-      console.error(`  [error] Pinterest post failed: ${err.message}`);
-      results.pinterest = false;
+    const pinLink = (() => {
+      try {
+        const url = new URL(pageUrl);
+        url.searchParams.set('utm_source', 'pinterest');
+        url.searchParams.set('utm_medium', 'organic_social');
+        url.searchParams.set('utm_campaign', 'disney_world_tips_daily');
+        url.searchParams.set('utm_content', topic);
+        return url.toString();
+      } catch {
+        return pageUrl;
+      }
+    })();
+    const pinResult = await publishArticlePin({
+      title: caption.pin_title,
+      pin_title: caption.pin_title,
+      pin_description: caption.pin_description,
+      fb_caption: caption.message,
+      imageUrl,
+      topic,
+      path: TOPICS[topic].path,
+      kind: 'feature_promo',
+      link: pinLink,
+    }, { dryRun: false, skipDuplicateCheck: true });
+    results.pinterest = pinResult.status === 'posted';
+    if (!results.pinterest) {
+      console.log(`  [skip] Pinterest feature promo — ${pinResult.reason || pinResult.status}.`);
     }
   }
 

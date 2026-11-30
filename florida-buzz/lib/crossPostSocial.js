@@ -4,20 +4,22 @@
  * Shared Instagram / Threads / Pinterest posting for non-Facebook channels.
  * Used by guides, promos, engagement, city roundups, and the daily boost job.
  * Failures are logged per-platform and never throw — callers keep going.
+ *
+ * Pinterest uses the shared Disney World Tips Daily publish path
+ * (eligibility, board routing, duplicates, tippy copy, 2:3 images).
  */
 
-const { createPin } = require('./pinterest');
 const { createPost: createInstagramPost } = require('./instagram');
 const { createPost: createThreadsPost } = require('./threads');
 const {
-  normalizePinCopy,
   toInstagramCaption,
   toThreadsPost,
 } = require('./socialCopy');
+const { publishArticlePin, wasRecentlyPinned } = require('./pinterestPublish');
 
 const SITE_URL = () => (process.env.SITE_URL || 'https://thefloridabuzz.com').replace(/\/$/, '');
 
-/** Fallback still when a post has no article photo (brand / engagement). */
+/** Fallback still when a post has no article photo (brand / engagement). Not used for Pinterest. */
 function brandSocialImageUrl(siteUrl = SITE_URL()) {
   return `${siteUrl}/images/youtube-like-subscribe.png`;
 }
@@ -35,6 +37,11 @@ function brandSocialImageUrl(siteUrl = SITE_URL()) {
  * @param {string} [opts.threadsText] — override full Threads text
  * @param {boolean} [opts.dryRun]
  * @param {string[]} [opts.platforms]
+ * @param {string} [opts.kind]
+ * @param {string} [opts.topic]
+ * @param {string} [opts.path]
+ * @param {boolean} [opts.is_evergreen]
+ * @param {boolean} [opts.dek]
  */
 async function crossPostToOtherChannels({
   slug = null,
@@ -48,6 +55,11 @@ async function crossPostToOtherChannels({
   threadsText = null,
   dryRun = false,
   platforms = ['instagram', 'threads', 'pinterest'],
+  kind = null,
+  topic = null,
+  path = null,
+  dek = null,
+  is_evergreen = null,
 } = {}) {
   const site = SITE_URL();
   const articleUrl = slug ? `${site}/article/${slug}` : site;
@@ -59,12 +71,6 @@ async function crossPostToOtherChannels({
     || toInstagramCaption(fbCaption || title || 'Florida Buzz', category, articleUrl);
   const thText = threadsText
     || toThreadsPost(fbCaption || title || 'More at TheFloridaBuzz.com', articleUrl);
-  const pin = normalizePinCopy({
-    pin_title: pinTitle || title || 'Florida Buzz',
-    pin_description: pinDescription || fbCaption || title || 'Fresh Florida travel tips from The Florida Buzz.',
-    category,
-    title,
-  });
 
   if (wanted.has('instagram')) {
     if (dryRun) {
@@ -105,29 +111,45 @@ async function crossPostToOtherChannels({
   }
 
   if (wanted.has('pinterest')) {
-    if (dryRun) {
-      console.log(`  [dry-run] Would create Pin: "${pin.pin_title}"`);
-      results.pinterest = 'dry_run';
-    } else if (!process.env.PINTEREST_ACCESS_TOKEN || !process.env.PINTEREST_BOARD_ID) {
-      console.log('  [skip] Pinterest — credentials not set.');
-      results.pinterest = 'not_configured';
-    } else if (!photo) {
-      console.log('  [skip] Pinterest — no image.');
-      results.pinterest = 'no_image';
-    } else {
-      try {
-        await createPin({
-          imageUrl: photo,
-          title: pin.pin_title,
-          description: pin.pin_description,
-          link: articleUrl,
-        });
-        results.pinterest = 'posted';
-        console.log('  Pinterest: posted.');
-      } catch (err) {
-        results.pinterest = 'failed';
-        console.error(`  [error] Pinterest post failed: ${err.message}`);
+    // Independent duplicate check — boosts must not re-pin just because IG/Threads need a retry.
+    if (slug && !dryRun) {
+      const already = await wasRecentlyPinned(slug);
+      if (already) {
+        console.log(`  [skip] Pinterest — already pinned recently (${slug}).`);
+        results.pinterest = 'duplicate';
+        return results;
       }
+    }
+
+    const pinResult = await publishArticlePin({
+      slug,
+      title,
+      dek,
+      category,
+      fb_caption: fbCaption,
+      pin_title: pinTitle,
+      pin_description: pinDescription,
+      imageUrl: imageUrl || null,
+      kind,
+      topic,
+      path,
+      is_evergreen,
+    }, { dryRun });
+
+    results.pinterest = pinResult.status === 'posted'
+      ? 'posted'
+      : pinResult.status === 'dry_run'
+        ? 'dry_run'
+        : pinResult.status === 'failed'
+          ? 'failed'
+          : pinResult.reason || pinResult.status || 'skipped';
+
+    if (results.pinterest === 'posted') {
+      console.log(`  Pinterest: posted (${pinResult.boardId || 'board'}).`);
+    } else if (results.pinterest === 'dry_run') {
+      console.log(`  [dry-run] Would create Pin: "${pinResult.title || title}"`);
+    } else {
+      console.log(`  [skip] Pinterest — ${results.pinterest}.`);
     }
   }
 

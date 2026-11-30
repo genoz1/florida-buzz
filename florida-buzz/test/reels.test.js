@@ -232,9 +232,11 @@ test('automatic publisher reuses one master and journals every existing social c
   const calls=[],env={FB_PAGE_ID:'1',FB_PAGE_ACCESS_TOKEN:'x',INSTAGRAM_ACCESS_TOKEN:'x',INSTAGRAM_USER_ID:'1',PINTEREST_BOARD_ID:'1',PINTEREST_ACCESS_TOKEN:'x',THREADS_ACCESS_TOKEN:'x',THREADS_USER_ID:'1'};
   const channel=name=>async input=>{calls.push({name,input});return {id:name};},publisher=createPublisher(env,{facebook:channel('facebook'),instagram:channel('instagram'),pinterest:channel('pinterest'),threads:channel('threads')});
   const master='p/Florida-Buzz-Reel.mp4';
-  const pkg={id:'p',data:{master,finalReview:{classification:'PASS',master,passedAt:new Date().toISOString()},quality:{finalReview:true},guide:{url:'https://thefloridabuzz.com/article/party'},social:socialCopy(script(),{title:'Guide',url:'https://thefloridabuzz.com/article/party'})}};
+  const pkg={id:'p',data:{master,finalReview:{classification:'PASS',master,passedAt:new Date().toISOString()},quality:{finalReview:true},guide:{slug:'magic-kingdom-morning-tips',title:'Magic Kingdom morning tips',url:'https://thefloridabuzz.com/article/magic-kingdom-morning-tips',category:'theme-parks'},social:socialCopy(script(),{title:'Magic Kingdom morning tips',url:'https://thefloridabuzz.com/article/magic-kingdom-morning-tips'})}};
   const save=async patch=>{Object.assign(pkg.data,patch);return pkg;};await publisher.publish({pkg,masterUrl:'https://signed.example/reel.mp4',coverImageUrl:'https://thefloridabuzz.com/cover.jpg',save});
   assert.deepEqual(calls.map(c=>c.name),['pinterest','facebook','instagram','threads']);for(const call of calls)assert.equal(call.input.videoUrl,'https://signed.example/reel.mp4');
+  assert.ok(calls.find(c=>c.name==='pinterest').input.boardId);
+  assert.match(calls.find(c=>c.name==='pinterest').input.link,/utm_source=pinterest/);
   assert.ok(Object.values(pkg.data.publication).every(item=>item.status==='POSTED'));
   await publisher.publish({pkg,masterUrl:'https://signed.example/reel.mp4',coverImageUrl:'https://thefloridabuzz.com/cover.jpg',save});assert.equal(calls.length,4,'restart must not duplicate published channels');
 });

@@ -4,7 +4,7 @@ const { generateStructuredTextWithResearch } = require('../lib/aiText');
 const { guide: guideSchema, topic: topicSchema } = require('../lib/aiSchemas');
 const { validateGuide, validateTopic } = require('../lib/contentValidation');
 const { generateArticleImage } = require('../lib/imageGen');
-const { createPin } = require('../lib/pinterest');
+const { publishArticlePin } = require('../lib/pinterestPublish');
 const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { decideFacebookDistribution, getFacebookCadenceConfig } = require('../lib/facebookDistribution');
 const {
@@ -12,7 +12,7 @@ const {
   loadPendingFacebookFeedPosts,
   markFacebookFeedResolved,
 } = require('../lib/facebookFeedQueue');
-const { normalizePinCopy, toFacebookFeedCaption } = require('../lib/socialCopy');
+const { toFacebookFeedCaption } = require('../lib/socialCopy');
 const { crossPostToOtherChannels } = require('../lib/crossPostSocial');
 const { notifyIndexNow } = require('../lib/indexnow');
 const { createArticlesQuery } = require('../lib/articlesQuery');
@@ -445,35 +445,22 @@ async function postToFacebook({ fb_caption, slug, imageUrl, title = null, catego
   );
 }
 
-async function postToPinterest({ pin_title, pin_description, slug, imageUrl, category = null, title = null }) {
-  const pin = normalizePinCopy({ pin_title, pin_description, category, title });
-  if (DRY_RUN) {
-    console.log(`  [dry-run] Would create Pin: "${pin.pin_title}"`);
-    return true;
-  }
-  if (!process.env.PINTEREST_ACCESS_TOKEN || !process.env.PINTEREST_BOARD_ID) {
-    console.log('  [skip] PINTEREST_ACCESS_TOKEN / PINTEREST_BOARD_ID not set — skipping Pinterest.');
-    return false;
-  }
-  if (!imageUrl) {
-    console.log('  [skip] No image available for this guide — Pinterest requires one, skipping.');
-    return false;
-  }
-
-  const articleUrl = `${SITE_URL}/article/${slug}`;
-
-  try {
-    await createPin({
-      imageUrl,
-      title: pin.pin_title,
-      description: pin.pin_description,
-      link: articleUrl,
-    });
-    return true;
-  } catch (err) {
-    console.error(`  [error] Pinterest post failed: ${err.message}`);
-    return false;
-  }
+async function postToPinterest({ pin_title, pin_description, slug, imageUrl, category = null, title = null, dek = null, fb_caption = null }) {
+  const result = await publishArticlePin({
+    slug,
+    title,
+    dek,
+    category,
+    pin_title,
+    pin_description,
+    fb_caption: fb_caption || pin_description,
+    imageUrl,
+    is_evergreen: true,
+    kind: 'guide',
+  }, { dryRun: DRY_RUN });
+  if (result.status === 'posted' || result.status === 'dry_run') return true;
+  console.log(`  [skip] Pinterest — ${result.reason || result.status}.`);
+  return false;
 }
 
 async function attemptGuideFacebookPost({
@@ -651,6 +638,8 @@ async function run() {
     imageUrl,
     category,
     title: guide.title,
+    dek: guide.dek,
+    fb_caption: guide.fb_caption,
   });
 
   // Instagram + Threads on every guide (Pinterest already posted above).

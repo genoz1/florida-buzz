@@ -24,7 +24,8 @@ const SOCIAL_PROFILES = [
   {
     id: 'pinterest',
     label: 'Pinterest',
-    href: 'https://www.pinterest.com/floridabuzzonline/',
+    // Disney World Tips Daily (publisher: Florida Buzz / thefloridabuzz.com)
+    href: 'https://www.pinterest.com/disneyworldtipsdaily/',
   },
   {
     id: 'youtube',

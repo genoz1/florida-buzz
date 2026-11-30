@@ -153,7 +153,7 @@ test('homepage renders featured lead photo above the headline', () => {
         { id: 'facebook', label: 'Facebook', href: 'https://www.facebook.com/p/Florida-Buzz-61591508674320/' },
         { id: 'instagram', label: 'Instagram', href: 'https://www.instagram.com/floridabuzzonline/' },
         { id: 'threads', label: 'Threads', href: 'https://www.threads.net/@floridabuzzonline' },
-        { id: 'pinterest', label: 'Pinterest', href: 'https://www.pinterest.com/floridabuzzonline/' },
+        { id: 'pinterest', label: 'Pinterest', href: 'https://www.pinterest.com/disneyworldtipsdaily/' },
         { id: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/@TheFloridaBuzz' },
       ],
       categoryLabels: {

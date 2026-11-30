@@ -9,7 +9,7 @@ const { extractSourceText, feedEvidence, selectArticleEvidence } = require('../l
 const { createArticleRetryQueue } = require('../lib/articleRetryQueue');
 const { createImageRepairQueue } = require('../lib/imageRepairQueue');
 const { generateArticleImageResult } = require('../lib/imageGen');
-const { createPin } = require('../lib/pinterest');
+const { publishArticlePin } = require('../lib/pinterestPublish');
 const { createPost: createInstagramPost } = require('../lib/instagram');
 const { createPost: createThreadsPost } = require('../lib/threads');
 const { postToRoutedFacebookPages } = require('../lib/facebook');
@@ -363,35 +363,32 @@ async function postToFacebook({ title, fb_caption, source_url, slug, imageUrl })
   });
 }
 
-async function postToPinterest({ pin_title, pin_description, slug, imageUrl, category = null, title = null }) {
-  const pin = normalizePinCopy({ pin_title, pin_description, category, title });
-  if (DRY_RUN) {
-    console.log(`  [dry-run] Would create Pin: "${pin.pin_title}"`);
-    return true;
-  }
-  if (!process.env.PINTEREST_ACCESS_TOKEN || !process.env.PINTEREST_BOARD_ID) {
-    console.log('  [skip] PINTEREST_ACCESS_TOKEN / PINTEREST_BOARD_ID not set — skipping Pinterest.');
-    return false;
-  }
-  if (!imageUrl) {
-    console.log('  [skip] No image available for this article — Pinterest requires one, skipping.');
-    return false;
-  }
-
-  const articleUrl = `${process.env.SITE_URL}/article/${slug}`;
-
-  try {
-    await createPin({
-      imageUrl,
-      title: pin.pin_title,
-      description: pin.pin_description,
-      link: articleUrl,
-    });
-    return true;
-  } catch (err) {
-    console.error(`  [error] Pinterest post failed: ${err.message}`);
-    return false;
-  }
+async function postToPinterest({
+  pin_title,
+  pin_description,
+  slug,
+  imageUrl,
+  category = null,
+  title = null,
+  dek = null,
+  is_evergreen = false,
+  fb_caption = null,
+}) {
+  const result = await publishArticlePin({
+    slug,
+    title,
+    dek,
+    category,
+    pin_title,
+    pin_description,
+    fb_caption: fb_caption || pin_description,
+    imageUrl,
+    is_evergreen,
+    kind: is_evergreen ? 'guide' : 'news',
+  }, { dryRun: DRY_RUN });
+  if (result.status === 'posted' || result.status === 'dry_run') return true;
+  console.log(`  [skip] Pinterest — ${result.reason || result.status}.`);
+  return false;
 }
 
 async function postToInstagram({ caption, imageUrl }) {
@@ -925,6 +922,9 @@ async function run() {
       imageUrl: finalImage,
       category: realCategory,
       title: article.title,
+      dek: article.dek,
+      fb_caption: article.fb_caption,
+      is_evergreen: false,
     });
     await postToInstagram({
       caption: toInstagramCaption(

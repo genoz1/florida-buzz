@@ -109,13 +109,65 @@ async function getAccessToken(env = process.env, fetchImpl = fetch) {
   return env.PINTEREST_ACCESS_TOKEN || null; // fallback for before refresh is set up
 }
 
-async function createPin({ imageUrl, title, description, link }, { env = process.env, fetchImpl = fetch } = {}) {
+function resolveBoardIdForRequest(boardId, env = process.env) {
+  const explicit = String(boardId || '').trim();
+  if (explicit) return explicit;
+  return String(env.PINTEREST_BOARD_PLANNING || env.PINTEREST_BOARD_ID || '').trim() || null;
+}
+
+/**
+ * List boards for the authenticated user (paginated). Never logs tokens.
+ */
+async function listBoards({ env = process.env, fetchImpl = fetch, pageSize = 100 } = {}) {
+  const token = await getAccessToken(env, fetchImpl);
+  if (!token) {
+    throw new Error(`Pinterest API error 401: ${formatPinFailureDetail({
+      status: 401,
+      bodyText: '{"code":2,"message":"Authentication failed.","status":"failure"}',
+      env,
+    })}`);
+  }
+
+  const boards = [];
+  let bookmark = null;
+  do {
+    const url = new URL(`${pinterestApiBase(env)}/v5/boards`);
+    url.searchParams.set('page_size', String(pageSize));
+    if (bookmark) url.searchParams.set('bookmark', bookmark);
+    const res = await fetchImpl(url.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const bodyText = await res.text();
+    if (!res.ok) {
+      throw new Error(`Pinterest boards list failed: ${formatPinFailureDetail({
+        status: res.status,
+        bodyText,
+        env,
+      })}`);
+    }
+    const data = JSON.parse(bodyText || '{}');
+    for (const item of data.items || []) {
+      boards.push({
+        id: String(item.id || ''),
+        name: String(item.name || ''),
+        privacy: item.privacy || null,
+        pin_count: item.pin_count,
+      });
+    }
+    bookmark = data.bookmark || null;
+  } while (bookmark);
+
+  return boards;
+}
+
+async function createPin({ imageUrl, title, description, link, boardId = null }, { env = process.env, fetchImpl = fetch } = {}) {
   if (!imageUrl) {
     const detail = 'Pinterest pin skipped: imageUrl is required.';
     await logPost({ platform: 'pinterest', status: 'failed', detail });
     throw new Error(detail);
   }
-  if (!env.PINTEREST_BOARD_ID) {
+  const resolvedBoardId = resolveBoardIdForRequest(boardId, env);
+  if (!resolvedBoardId) {
     const detail = 'Pinterest pin skipped: PINTEREST_BOARD_ID is not set.';
     await logPost({ platform: 'pinterest', status: 'failed', detail });
     throw new Error(detail);
@@ -142,7 +194,7 @@ async function createPin({ imageUrl, title, description, link }, { env = process
       link,
       title,
       description,
-      board_id: env.PINTEREST_BOARD_ID,
+      board_id: resolvedBoardId,
       media_source: {
         source_type: 'image_url',
         url: imageUrl,
@@ -166,9 +218,10 @@ async function createPin({ imageUrl, title, description, link }, { env = process
   return res.json();
 }
 
-async function createVideoPin({ videoUrl, coverImageUrl, title, description, link }, { env = process.env, fetchImpl = fetch } = {}) {
+async function createVideoPin({ videoUrl, coverImageUrl, title, description, link, boardId = null }, { env = process.env, fetchImpl = fetch } = {}) {
+  const resolvedBoardId = resolveBoardIdForRequest(boardId, env);
   const token = await getAccessToken(env, fetchImpl);
-  if (!token || !env.PINTEREST_BOARD_ID) {
+  if (!token || !resolvedBoardId) {
     const detail = !token
       ? formatPinFailureDetail({
         status: 401,
@@ -223,7 +276,7 @@ async function createVideoPin({ videoUrl, coverImageUrl, title, description, lin
       link,
       title,
       description,
-      board_id: env.PINTEREST_BOARD_ID,
+      board_id: resolvedBoardId,
       media_source: {
         source_type: 'video_id',
         cover_image_url: coverImageUrl,
@@ -257,8 +310,10 @@ module.exports = {
   formatPinFailureDetail,
   isPinterestAuthFailure,
   hasRefreshCredentials,
+  listBoards,
   normalizePinCopy,
   resetTokenCacheForTests,
+  resolveBoardIdForRequest,
   // Exported for focused tests / diagnostics only.
   getAccessToken,
   refreshAccessToken,

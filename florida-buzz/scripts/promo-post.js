@@ -132,6 +132,12 @@ async function run() {
     instagramCaption: post.message,
     threadsText: post.message,
     dryRun: DRY_RUN,
+    // Brand/newsletter skip Pinterest via eligibility; guide type can pin.
+    kind: type === 'guide' ? 'guide' : type,
+    is_evergreen: type === 'guide',
+    platforms: type === 'guide'
+      ? ['instagram', 'threads', 'pinterest']
+      : ['instagram', 'threads'],
   });
 
   console.log('\n=== Run complete ===');
