@@ -511,11 +511,27 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
         const { spawn } = require('child_process');
         const path = require('path');
         const worker = path.join(__dirname, '../../scripts/podcast-youtube-render-worker.js');
-        const child = spawn(process.execPath, [worker, episode.id], {
-          detached: true,
-          stdio: ['ignore', 'inherit', 'inherit'],
-          env: process.env,
-        });
+        const childEnv = {
+          ...process.env,
+          // Leave CPU/headroom for the parent web process health checks.
+          UV_THREADPOOL_SIZE: process.env.UV_THREADPOOL_SIZE || '2',
+          FFMPEG_THREADS: process.env.FFMPEG_THREADS || '1',
+        };
+        // Prefer nice(1) so ffmpeg encoding cannot starve /healthz.
+        let child;
+        try {
+          child = spawn('nice', ['-n', '10', process.execPath, worker, episode.id], {
+            detached: true,
+            stdio: ['ignore', 'inherit', 'inherit'],
+            env: childEnv,
+          });
+        } catch {
+          child = spawn(process.execPath, [worker, episode.id], {
+            detached: true,
+            stdio: ['ignore', 'inherit', 'inherit'],
+            env: childEnv,
+          });
+        }
         child.unref();
         console.log(
           `[podcasts] YouTube create-from-stills worker spawned for ${episode.id} (pid ${child.pid || 'n/a'})`

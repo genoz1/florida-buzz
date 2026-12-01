@@ -868,11 +868,29 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
   }
 
   async function runFfmpeg(args) {
-    await execFileAsync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', '-filter_threads', '2', '-filter_complex_threads', '2', ...args], {
-      maxBuffer: 8 * 1024 * 1024,
-      timeout: 20 * 60 * 1000,
-      killSignal: 'SIGKILL',
-    });
+    // Cap threads so the App Platform web process can still answer /healthz
+    // while a create-from-stills worker is encoding.
+    await execFileAsync(
+      ffmpegPath,
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-y',
+        '-threads',
+        '1',
+        '-filter_threads',
+        '1',
+        '-filter_complex_threads',
+        '1',
+        ...args,
+      ],
+      {
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: 20 * 60 * 1000,
+        killSignal: 'SIGKILL',
+      }
+    );
   }
 
   function yieldEventLoop() {
@@ -1036,13 +1054,15 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
             ...ffmpegInputs,
             '-filter_complex', filterComplex,
             '-t', duration.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-            '-pix_fmt', 'yuv420p', '-r', '30',
+            '-pix_fmt', 'yuv420p', '-r', '30', '-threads', '1',
           ];
           if (useTimedCaptions) {
             ffmpegArgs.push('-map', '[v]');
           }
           ffmpegArgs.push(clipPath);
           await runFfmpeg(ffmpegArgs);
+          // Drop decoded still bytes once this topic clip is on disk.
+          if (still?.buffer) still.buffer = null;
         } else {
           const imageBuffer =
             scene.kind === 'agenda'
@@ -1055,7 +1075,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
             '-loop', '1', '-i', imagePath,
             '-vf', stationaryFilter(duration),
             '-t', duration.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
-            '-pix_fmt', 'yuv420p', '-r', '30', clipPath,
+            '-pix_fmt', 'yuv420p', '-r', '30', '-threads', '1', clipPath,
           ]);
         }
         console.log(
