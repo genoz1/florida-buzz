@@ -62,7 +62,10 @@ test('limits story visuals to two reusable images by default', () => {
   assert.equal(plan.scenes.filter((scene) => scene.kind === 'cover').length, 1);
   assert.ok(plan.scenes[0].durationSeconds > 8.3);
   assert.equal(plan.scenes.some((scene) => scene.kind === 'agenda'), true);
-  // Close uses the brand / Like & Subscribe card (same polished still as midroll).
+  // Midroll uses the partner card (Undercover Tourist); close keeps Like & Subscribe.
+  const midrollScene = plan.scenes.find((scene) => scene.segmentSlug === 'midroll');
+  assert.ok(midrollScene);
+  assert.equal(midrollScene.kind, 'partner');
   const closeScene = plan.scenes.find((scene) => scene.segmentSlug === 'close');
   assert.ok(closeScene);
   assert.equal(closeScene.kind, 'brand');
@@ -208,6 +211,47 @@ test('brand card uses the polished Like & Subscribe still', async () => {
   assert.equal(frame.height, 1080);
   // Not the flat teal fallback fill used by the old cover-based card.
   assert.notEqual(frame.getPixelColor(40, 40), 0x0e3b43ff);
+});
+
+test('partner card is a dedicated Undercover Tourist midroll still', async () => {
+  const { Jimp } = require('jimp');
+  const { renderPartnerCard } = require('../lib/podcasts/videoCards');
+  const buffer = await renderPartnerCard({});
+  const frame = await Jimp.read(buffer);
+  assert.equal(frame.width, 1920);
+  assert.equal(frame.height, 1080);
+  // Distinct from the Like & Subscribe fireworks still / teal fallback.
+  assert.notEqual(frame.getPixelColor(40, 40), 0x0e3b43ff);
+});
+
+test('scene plan prefers stored TTS section durations over word estimates', () => {
+  const estimated = buildScenePlan({
+    scriptText: SCRIPT,
+    totalSeconds: 720,
+    bumperSeconds: 8.3,
+  });
+  const timed = buildScenePlan({
+    scriptText: SCRIPT,
+    totalSeconds: 720,
+    bumperSeconds: 8.3,
+    segmentDurationsBySlug: {
+      open: 60,
+      'story-1': 200,
+      'story-2': 200,
+      midroll: 20,
+      close: 100,
+    },
+  });
+  const estMid = estimated.scenes.find((scene) => scene.segmentSlug === 'midroll');
+  const timedMid = timed.scenes.find((scene) => scene.segmentSlug === 'midroll');
+  assert.equal(estMid.kind, 'partner');
+  assert.equal(timedMid.kind, 'partner');
+  // Midroll should stay short when TTS timings say so (not inflated by word estimates).
+  assert.ok(timedMid.durationSeconds < 40, `timed midroll too long: ${timedMid.durationSeconds}`);
+  assert.ok(
+    timedMid.durationSeconds < estMid.durationSeconds,
+    `expected timed midroll (${timedMid.durationSeconds}) < word estimate (${estMid.durationSeconds})`
+  );
 });
 
 test('cover frame keeps full square artwork over a blurred fill', async () => {

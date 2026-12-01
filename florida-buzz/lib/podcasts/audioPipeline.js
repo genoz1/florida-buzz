@@ -6,6 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const { splitScriptIntoSections, formatScriptForTts } = require('./script');
+const { parseMarkedSegments } = require('./videoPlan');
 const { isolateSpeech } = require('./elevenAudioClean');
 
 /** Deterministic uneven join gaps (ms). Wider breath spacing between sections. */
@@ -702,6 +703,39 @@ function createAudioPipeline({ cfg, store, fal, eleven, ffmpegPath, onPreviewRea
           ? await generatePreviewFal(episode, scriptText, sections, job)
           : await generatePreviewEleven(episode, scriptText, sections, job);
       let jobResult = initialResult;
+
+      // Persist real TTS section lengths so YouTube scene cuts can track the audio
+      // instead of drifting from word-count estimates (midroll/L&S mismatches).
+      const marked = parseMarkedSegments(scriptText);
+      const audioSectionTimings = {};
+      if (marked.length === buffers.length) {
+        for (let i = 0; i < buffers.length; i += 1) {
+          const seconds = await probeMp3DurationSec(buffers[i], ffmpegPath);
+          const slug = String(marked[i].slug || `section-${i + 1}`).toLowerCase();
+          audioSectionTimings[slug] = Number(seconds) || 0;
+        }
+        const outline =
+          episode.outline_json && typeof episode.outline_json === 'object'
+            ? { ...episode.outline_json }
+            : {};
+        outline.audio_section_timings = audioSectionTimings;
+        outline.audio_section_timings_at = new Date().toISOString();
+        await store.updateEpisode(episode.id, { outline_json: outline }).catch((err) => {
+          console.warn(`[podcasts] could not store audio_section_timings: ${err.message}`);
+        });
+        jobResult = { ...jobResult, audio_section_timings: audioSectionTimings };
+        console.log(
+          `[podcasts] stored audio_section_timings for ${episode.id}:`,
+          Object.entries(audioSectionTimings)
+            .map(([slug, sec]) => `${slug}=${Number(sec).toFixed(1)}s`)
+            .join(' ')
+        );
+      } else {
+        console.warn(
+          `[podcasts] audio_section_timings skipped for ${episode.id}: ` +
+            `marked=${marked.length} buffers=${buffers.length}`
+        );
+      }
 
       let master = await concatMp3Buffers(buffers, ffmpegPath);
       let introAttached = false;
