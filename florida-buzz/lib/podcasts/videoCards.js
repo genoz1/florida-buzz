@@ -163,16 +163,22 @@ async function fitCoverFrame(coverBuffer, { caption = COVER_INTRO_CAPTION } = {}
  * on a dark plate so they stay readable over bright park photos.
  */
 function fillCircle(image, cx, cy, radius, color) {
+  // Avoid per-pixel JS loops (they block the App Platform event loop for seconds
+  // on 1920×1080 frames and helped get YouTube renders health-check killed).
   const r = Math.max(1, Math.round(radius));
-  for (let y = -r; y <= r; y += 1) {
-    for (let x = -r; x <= r; x += 1) {
-      if (x * x + y * y > r * r) continue;
-      const px = cx + x;
-      const py = cy + y;
-      if (px < 0 || py < 0 || px >= image.width || py >= image.height) continue;
-      image.setPixelColor(color, px, py);
-    }
-  }
+  const diameter = r * 2;
+  const blob = new Jimp({ width: diameter, height: diameter, color: 0x00000000 });
+  const rgba = intToRGBA(color);
+  blob.scan(0, 0, diameter, diameter, function paint(x, y, idx) {
+    const dx = x - r + 0.5;
+    const dy = y - r + 0.5;
+    if (dx * dx + dy * dy > r * r) return;
+    this.bitmap.data[idx] = rgba.r;
+    this.bitmap.data[idx + 1] = rgba.g;
+    this.bitmap.data[idx + 2] = rgba.b;
+    this.bitmap.data[idx + 3] = rgba.a;
+  });
+  image.composite(blob, Math.round(cx - r), Math.round(cy - r));
 }
 
 function roundedCard(width, height, fill, border) {
