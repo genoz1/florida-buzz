@@ -875,15 +875,25 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     });
   }
 
+  function yieldEventLoop() {
+    return new Promise((resolve) => setImmediate(resolve));
+  }
+
   async function renderVideo({ episode, show, force = false, approvedStillsBoard = null } = {}) {
     if (!episode.audio_url) throw new Error('Episode has no permanent audio URL');
     const workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'florida-buzz-youtube-'));
     try {
+      console.log(`[podcasts] YouTube render fetch start for episode ${episode.id}`);
       const [audioBuffer, coverBuffer, topicMeta] = await Promise.all([
         fetchBuffer(episode.audio_url),
         fetchBuffer(episode.artwork_url || show.cover_url),
         planTopicVisuals({ episode, aiText }),
       ]);
+      await yieldEventLoop();
+      console.log(
+        `[podcasts] YouTube render fetch done for episode ${episode.id} ` +
+          `(audio=${audioBuffer.length}B cover=${coverBuffer.length}B)`
+      );
       const audioPath = path.join(workDir, 'episode.mp3');
       await fs.promises.writeFile(audioPath, audioBuffer);
       const probedSeconds = await probeMp3DurationSec(audioBuffer, ffmpegPath);
@@ -1052,6 +1062,8 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
           `[podcasts] YouTube clip ${i + 1}/${plan.scenes.length} done in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`
         );
         sceneClips.push(clipPath);
+        // Keep the HTTP event loop responsive for App Platform health checks.
+        await yieldEventLoop();
       }
       const concatList = path.join(workDir, 'clips.txt');
       await fs.promises.writeFile(concatList, sceneClips.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n'));

@@ -11,6 +11,12 @@ const { createCanonicalHostRedirect } = require('./lib/canonicalHost');
 const app = express();
 const PORT = process.env.PORT || 8080;
 
+// Lightweight liveness for DigitalOcean health checks — registered before any
+// heavy middleware so YouTube/ffmpeg CPU work cannot make probes time out.
+app.get('/healthz', (req, res) => {
+  res.status(200).type('text/plain').send('ok');
+});
+
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.set('trust proxy', 1);

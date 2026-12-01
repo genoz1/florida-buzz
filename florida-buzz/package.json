@@ -45,7 +45,9 @@
     "city-roundup:dry": "DRY_RUN=true node scripts/city-roundup.js",
     "podcast:weekly": "node scripts/podcast-weekly-draft.js",
     "podcast:weekly:force": "FORCE=true node scripts/podcast-weekly-draft.js",
-    "podcast:weekly:dry": "DRY_RUN=true node scripts/podcast-weekly-draft.js"
+    "podcast:weekly:dry": "DRY_RUN=true node scripts/podcast-weekly-draft.js",
+    "podcast:youtube-recover": "node scripts/podcast-youtube-recover.js",
+    "podcast:youtube-recover:run": "node scripts/podcast-youtube-recover.js --recover"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

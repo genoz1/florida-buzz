@@ -331,13 +331,106 @@ test('recoverStuckPodcastWork clears stale building_video YouTube boards', async
   const recovered = await recoverStuckPodcastWork(store, {
     showSlug: 'florida-buzz-disney',
     now: new Date(),
-    youtubeBuildingStaleMs: 2 * 60 * 60 * 1000,
+    youtubeBuildingStaleMs: 90 * 60 * 1000,
   });
   assert.equal(recovered.youtubeBoards, 1);
   const board = getStillsBoard(await store.getEpisodeById(episode.id));
   assert.equal(board.status, 'approved');
   assert.match(board.last_error || '', /interrupted/i);
   assert.equal(board.items[0].status, 'approved');
+});
+
+test('recoverStuckPodcastWork retries approved boards with last_error', async () => {
+  const { recoverStuckPodcastWork } = require('../lib/podcasts/recoverStuck');
+  const { createMemoryStore } = require('../lib/podcasts/memoryStore');
+  const { getStillsBoard } = require('../lib/podcasts/youtubeStillsReview');
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const old = new Date(Date.now() - 20 * 60 * 1000).toISOString();
+  const episode = await store.createEpisode(show.id, {
+    title: 'Failed YouTube upload',
+    description: 'Test',
+    slug: 'failed-youtube-upload',
+    show_notes_html: '',
+  });
+  await store.updateEpisode(episode.id, {
+    status: 'published',
+    outline_json: {
+      youtube_stills: {
+        status: 'approved',
+        updated_at: old,
+        youtube_url: null,
+        last_error: 'ffmpeg exited with code 1',
+        items: [
+          {
+            id: 'story-0-0',
+            status: 'approved',
+            public_url: 'https://example.com/still.png',
+            segment_slug: 'story-0',
+            image_index: 0,
+          },
+        ],
+      },
+    },
+  });
+
+  const requeued = [];
+  const recovered = await recoverStuckPodcastWork(store, {
+    showSlug: 'florida-buzz-disney',
+    now: new Date(),
+    youtubeRetryStaleMs: 15 * 60 * 1000,
+    onYoutubeRecovered: (ep) => requeued.push(ep.id),
+  });
+  assert.equal(recovered.youtubeRetries, 1);
+  assert.deepEqual(requeued, [episode.id]);
+  const board = getStillsBoard(await store.getEpisodeById(episode.id));
+  assert.equal(board.status, 'approved');
+  assert.match(board.last_error || '', /Auto-retrying/i);
+});
+
+test('recoverStuckPodcastWork marks stale generating stills boards', async () => {
+  const { recoverStuckPodcastWork } = require('../lib/podcasts/recoverStuck');
+  const { createMemoryStore } = require('../lib/podcasts/memoryStore');
+  const { getStillsBoard } = require('../lib/podcasts/youtubeStillsReview');
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const episode = await store.createEpisode(show.id, {
+    title: 'Stuck stills generate',
+    description: 'Test',
+    slug: 'stuck-stills-generate',
+    show_notes_html: '',
+  });
+  await store.updateEpisode(episode.id, {
+    status: 'published',
+    outline_json: {
+      youtube_stills: {
+        status: 'generating',
+        updated_at: old,
+        youtube_url: null,
+        last_error: null,
+        items: [
+          {
+            id: 'story-0-0',
+            status: 'ready',
+            public_url: 'https://example.com/still.png',
+            segment_slug: 'story-0',
+            image_index: 0,
+          },
+        ],
+      },
+    },
+  });
+
+  const recovered = await recoverStuckPodcastWork(store, {
+    showSlug: 'florida-buzz-disney',
+    now: new Date(),
+    youtubeGeneratingStaleMs: 45 * 60 * 1000,
+  });
+  assert.equal(recovered.youtubeGenerating, 1);
+  const board = getStillsBoard(await store.getEpisodeById(episode.id));
+  assert.equal(board.status, 'ready_for_review');
+  assert.match(board.last_error || '', /interrupted/i);
 });
 
 test('status transitions block illegal publish paths', () => {
