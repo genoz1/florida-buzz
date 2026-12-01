@@ -42,7 +42,15 @@ async function main() {
 
   const supabase = createClient(url, key);
   const store = createStore(supabase);
-  const ffmpegPath = process.env.FFMPEG_PATH || 'ffmpeg';
+  let ffmpegPath = process.env.FFMPEG_PATH || '';
+  if (!ffmpegPath) {
+    try {
+      ffmpegPath = require('ffmpeg-static');
+    } catch {
+      ffmpegPath = 'ffmpeg';
+    }
+  }
+  console.log(`[youtube-worker] ffmpeg=${ffmpegPath}`);
   const videoPipeline = createVideoPipeline({
     cfg,
     store,
