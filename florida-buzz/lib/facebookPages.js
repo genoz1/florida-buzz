@@ -174,10 +174,11 @@ const TIP_ENGAGE_RE =
   /\b(would you|save this|try this|worth it|react|tap |comment|agree|what do you|what would you)\b/i;
 
 /**
- * Tip-page caption: community tips voice + soft Florida Buzz tip URL.
- * Example feel: useful tip → quick question → "Full tip:" link
+ * Tip-page caption: community tips voice + short "Click here" CTA.
+ * Platforms cannot HTML-hyperlink the words; the short /go/s URL stays clickable.
  */
 function formatTipsPageCaption({ message, link, title } = {}) {
+  const { clickHereStoryLine } = require('./socialTracking');
   let body = scrubTipsPageBody(message || title || '');
   if (!body && title) body = String(title).trim();
 
@@ -188,15 +189,15 @@ function formatTipsPageCaption({ message, link, title } = {}) {
   const url = String(link || '').trim();
   if (!url) return body;
   if (body.includes(url)) return body;
-  // Soft destination line — site brand only at the link, not in the tip voice.
-  return `${body}\n\nFull tip:\n${url}`;
+  return `${body}\n\n${clickHereStoryLine(url, { kind: 'tip' })}`;
 }
 
 /** First-comment / caption link line for tips Page posts. */
 function tipsPageLinkLine(link) {
+  const { clickHereStoryLine } = require('./socialTracking');
   const url = String(link || '').trim();
   if (!url) return '';
-  return `Full tip:\n${url}`;
+  return clickHereStoryLine(url, { kind: 'tip' });
 }
 
 module.exports = {

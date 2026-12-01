@@ -110,12 +110,12 @@ test('tip captions scrub news-brand voice and keep a soft Florida Buzz tip URL',
   assert.match(caption, /Would you use this on your next Disney trip\?/i);
   assert.match(
     caption,
-    /Full tip:\nhttps:\/\/thefloridabuzz\.com\/article\/magic-kingdom-rope-drop/
+    /Click here for the full tip:\nhttps:\/\/thefloridabuzz\.com\/article\/magic-kingdom-rope-drop/
   );
   assert.doesNotMatch(caption, /Full tip on Florida Buzz/i);
   assert.equal(
-    tipsPageLinkLine('https://thefloridabuzz.com/article/x'),
-    'Full tip:\nhttps://thefloridabuzz.com/article/x'
+    tipsPageLinkLine('https://thefloridabuzz.com/go/s/fbt/x'),
+    'Click here for the full tip:\nhttps://thefloridabuzz.com/go/s/fbt/x'
   );
   assert.equal(looksLikeTipContent({ title: 'Lightning Lane strategy tip' }), true);
   assert.equal(looksLikeTipContent({ title: 'New fireworks soundtrack announced' }), false);

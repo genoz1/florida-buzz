@@ -1,9 +1,23 @@
 # Social attribution in GA4
 
 Every new automated outbound website link is tagged at the publishing boundary.
-The URL path, unrelated query parameters and fragment are preserved. External
-sources, affiliate destinations, media upload URLs, private/admin links and site
-navigation are not retagged.
+**Article** links publish as short vanity URLs (`/go/s/{code}/{slug}`) so captions
+can say “Click here for the full story” without a long UTM string. The short link
+302-redirects to `/article/{slug}` with the correct UTMs. Other site pages still
+receive query UTMs inline. External sources, affiliate destinations, media upload
+URLs, private/admin links and site navigation are not retagged.
+
+| Code | Account |
+| --- | --- |
+| `fb` | Florida Buzz Facebook |
+| `fbt` | Disney World Tips Daily Facebook |
+| `ig` | Instagram |
+| `th` | Threads |
+| `pin` | Pinterest |
+| `yt` | YouTube |
+
+Note: social networks cannot HTML-hyperlink the words “click here” alone — the
+short URL must appear in the post to be tappable/copyable.
 
 | Account | utm_source | utm_medium | utm_campaign | Profile website link |
 | --- | --- | --- | --- | --- |
@@ -22,8 +36,9 @@ existing social posts are not rewritten retroactively.
 
 Facebook photos, feed posts, videos, Reels and custom first comments are covered.
 Instagram/Threads captions and Pinterest image/video Pins are covered. YouTube
-uploads and description refreshes retag site links while preserving third-party
-references. Tagged links remain whole when Threads prose must be shortened.
+uploads and description refreshes retag site article links to short vanity URLs
+while preserving third-party references. Short links remain whole when Threads
+prose must be shortened.
 Legacy `/go/buzz` and `/go/ig` redirects preserve the inbound UTM fields. Their
 untagged legacy defaults remain available for old posts.
 

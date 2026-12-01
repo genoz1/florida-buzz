@@ -11,7 +11,7 @@ const { resolvePinterestBoardId, planningBoardId } = require('./pinterestBoards'
 const { createPinterestPinImageUrl } = require('./pinterestPinImage');
 const { supabase, storeGeneratedImage } = require('./supabase');
 
-const { trackSocialUrl } = require('./socialTracking');
+const { shortStoryUrl, trackSocialUrl } = require('./socialTracking');
 
 const DEFAULT_COOLDOWN_DAYS = 30;
 
@@ -20,18 +20,11 @@ function siteUrl(env = process.env) {
 }
 
 function pinterestArticleLink(slug, env = process.env, { contentKey = null } = {}) {
-  const base = siteUrl(env);
-  const path = slug ? `${base}/article/${String(slug).replace(/^\/+/, '')}` : base;
-  try {
-    const url = new URL(path);
-    url.searchParams.set('utm_source', 'pinterest');
-    url.searchParams.set('utm_medium', 'organic_social');
-    url.searchParams.set('utm_campaign', 'disney_world_tips_daily');
-    url.searchParams.set('utm_content', String(contentKey || slug || 'pin').slice(0, 80));
-    return url.toString();
-  } catch {
-    return path;
+  const clean = String(slug || contentKey || '').replace(/^\/+/, '');
+  if (clean) {
+    return shortStoryUrl('pinterest', clean, env) || `${siteUrl(env)}/article/${clean}`;
   }
+  return trackSocialUrl(`${siteUrl(env)}/`, { account: 'pinterest', content: 'pin', env });
 }
 
 function pinterestConfigured(env = process.env) {
@@ -42,8 +35,9 @@ function pinterestConfigured(env = process.env) {
 
 function extractSlugFromPostDetail(detail = '') {
   const text = String(detail || '');
-  const match = text.match(/\/article\/([a-z0-9-]+)/i)
-    || text.match(/\[link:[^\]]*\/article\/([a-z0-9-]+)/i)
+  const match = text.match(/\/go\/s\/[a-z]+\/([a-z0-9-]+)/i)
+    || text.match(/\/article\/([a-z0-9-]+)/i)
+    || text.match(/\[link:[^\]]*\/(?:go\/s\/[a-z]+|article)\/([a-z0-9-]+)/i)
     || text.match(/\bslug:([a-z0-9-]+)\b/i);
   return match ? match[1].toLowerCase() : null;
 }

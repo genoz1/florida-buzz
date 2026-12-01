@@ -46,14 +46,15 @@ async function commentOnFacebookPost(postId, message, accessToken) {
  * @param {'article'|'buzz_board'|'guide'} [kind='article']
  */
 function firstCommentMessage(link, kind = 'article') {
+  const { clickHereStoryLine } = require('./socialTracking');
   if (!link) return '';
   if (kind === 'buzz_board') {
     return `Continue the chat on Buzz Board (saves your answer + joins the community):\n${link}`;
   }
   if (kind === 'guide') {
-    return `Full guide:\n${link}`;
+    return clickHereStoryLine(link, { kind: 'guide' });
   }
-  return `Full story:\n${link}`;
+  return clickHereStoryLine(link, { kind: 'story' });
 }
 
 /**
@@ -176,7 +177,10 @@ async function postToFacebookPage({
   link = trackSocialUrl(link, tracking);
   message = trackSocialText(message, tracking);
   firstCommentText = trackSocialText(firstCommentText, tracking);
-  if (/\/article\//.test(String(link || ''))) message = compactSocialPreview(message);
+  // Compact when the destination is a story (full /article/ or short /go/s/ vanity).
+  if (/\/(?:article|go\/s\/[a-z]+)\/[a-z0-9-]+/i.test(String(link || ''))) {
+    message = compactSocialPreview(message);
+  }
   let postMessage = message;
   if ((pageKey === 'tips' || resolvedLogPlatform === 'facebook_tips') && link) {
     postMessage = formatTipsPageCaption({ message, link });

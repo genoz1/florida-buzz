@@ -20,13 +20,13 @@ function compactSocialPreview(value, { maxWords = 45, maxSentences = 2 } = {}) {
     const links = line.match(/https?:\/\/[^\s]+/g) || [];
     if (links.length) {
       // Link-only CTA lines are a footer, not editorial body text.
-      if (/^(?:full (?:story|guide|tip|review)|read (?:more|the full)|https?:)/i.test(line)) {
+      if (/^(?:full (?:story|guide|tip|review)|click here|read (?:more|the full)|https?:)/i.test(line)) {
         footer.push(line); continue;
       }
       footer.push(...links);
     }
     const clean = line.replace(/https?:\/\/[^\s]+/g, '').trim();
-    if (/^(?:full (?:story|guide|tip|review)|read more)\s*[:↓]?$/i.test(clean)) {
+    if (/^(?:full (?:story|guide|tip|review)|click here(?: for the full (?:story|tip|guide))?|read more)\s*[:↓→]?$/i.test(clean)) {
       footer.push(clean); continue;
     }
     if (/^(?:[-*•]|\d+[.)])\s+/.test(clean)) {

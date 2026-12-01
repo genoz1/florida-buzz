@@ -14,12 +14,12 @@ const { parseBuzzFacebookSlots } = require('../lib/scheduleConfig');
 
 test('Facebook first-comment messages differ for articles, guides, and Buzz Board', () => {
   assert.equal(
-    firstCommentMessage('https://thefloridabuzz.com/article/example', 'article'),
-    'Full story:\nhttps://thefloridabuzz.com/article/example'
+    firstCommentMessage('https://thefloridabuzz.com/go/s/fb/example', 'article'),
+    'Click here for the full story:\nhttps://thefloridabuzz.com/go/s/fb/example'
   );
   assert.equal(
-    firstCommentMessage('https://thefloridabuzz.com/article/guide', 'guide'),
-    'Full guide:\nhttps://thefloridabuzz.com/article/guide'
+    firstCommentMessage('https://thefloridabuzz.com/go/s/fb/guide', 'guide'),
+    'Click here for the full tip:\nhttps://thefloridabuzz.com/go/s/fb/guide'
   );
   assert.match(
     firstCommentMessage('https://thefloridabuzz.com/go/buzz/sample', 'buzz_board'),
@@ -56,15 +56,15 @@ test('article Facebook captions strip Full story suffix and do not invent park-d
   assert.doesNotMatch(seasonal, /park day|tell us below/i);
 });
 
-test('Instagram previews include the real story URL without a generic comment prompt', () => {
-  const articleUrl = 'https://thefloridabuzz.com/article/lightning-lane';
+test('Instagram previews include a Click here CTA without a generic comment prompt', () => {
+  const articleUrl = 'https://thefloridabuzz.com/go/s/ig/lightning-lane';
   const caption = toInstagramCaption(
     'Disney just changed something about Lightning Lane pricing this week. Full story ↓',
     'theme-parks',
     articleUrl
   );
   assert.doesNotMatch(caption, /What would you do\? Comment below/i);
-  assert.match(caption, /Full story:\nhttps:\/\/thefloridabuzz\.com\/article\/lightning-lane/);
+  assert.match(caption, /Click here for the full story:\nhttps:\/\/thefloridabuzz\.com\/go\/s\/ig\/lightning-lane/);
   assert.doesNotMatch(caption, /link in bio/i);
   assert.match(caption, /#DisneyWorld/);
   assert.match(caption, /#FloridaBuzz/);
@@ -78,16 +78,16 @@ test('Instagram previews include the real story URL without a generic comment pr
   assert.match(withoutUrl, /link in bio/i);
 });
 
-test('Threads posts lead with conversation and keep the link secondary', () => {
+test('Threads posts lead with conversation and a Click here CTA', () => {
   const text = toThreadsPost(
     'Disney just changed something about Lightning Lane pricing this week. Full story ↓',
-    'https://thefloridabuzz.com/article/lightning-lane'
+    'https://thefloridabuzz.com/go/s/th/lightning-lane'
   );
-  const linkIndex = text.indexOf('https://thefloridabuzz.com/article/lightning-lane');
+  const linkIndex = text.indexOf('https://thefloridabuzz.com/go/s/th/lightning-lane');
   assert.ok(linkIndex > 0);
   assert.ok(text.indexOf('Lightning Lane') < linkIndex);
   assert.doesNotMatch(text, /Agree or push back/i);
-  assert.match(text, /Full story:\nhttps:\/\/thefloridabuzz\.com/);
+  assert.match(text, /Click here for the full story:\nhttps:\/\/thefloridabuzz\.com\/go\/s\/th/);
 });
 
 test('Pinterest pin copy gains search context when the AI title is weak', () => {

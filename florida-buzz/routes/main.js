@@ -121,13 +121,26 @@ router.post('/integrations/meta/facebook/webhook', express.raw({ type: 'applicat
   });
 });
 
-const { socialProfileDestination, forwardSocialTracking } = require('../lib/socialTracking');
+const {
+  socialProfileDestination,
+  forwardSocialTracking,
+  shortStoryDestination,
+} = require('../lib/socialTracking');
 
 router.get('/go/social/:account', (req, res) => {
   const destination = socialProfileDestination(String(req.params.account));
   if (!destination) return render404(req, res);
   res.set('Cache-Control', 'no-store');
   return res.redirect(302, destination);
+});
+
+// Short story links for captions: /go/s/fb/slug → /article/slug?utm_...
+router.get('/go/s/:code/:slug', (req, res) => {
+  const destination = shortStoryDestination(req.params.code, req.params.slug);
+  if (!destination) return render404(req, res);
+  forwardSocialTracking(destination, req.query);
+  res.set('Cache-Control', 'no-store');
+  return res.redirect(302, `${destination.pathname}${destination.search}`);
 });
 
 router.get('/go/buzz/:slug', (req, res) => {

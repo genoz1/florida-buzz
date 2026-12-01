@@ -16,8 +16,8 @@ test('all article caption formatters leave the full breakdown on the website', (
     assert.match(message, /Planning an EPCOT food day/);
     assert.doesNotMatch(message, /7 a\.m\.|dining package|\$150|every exception/);
   }
-  assert.match(messages[1], /Full story:\nhttps:/);
-  assert.match(messages[2], /Full story:\nhttps:/);
+  assert.match(messages[1], /Click here for the full story:\nhttps:/);
+  assert.match(messages[2], /Click here for the full story:\nhttps:/);
 });
 
 test('reused captions do not reproduce a whole checklist or use the full dek as fallback', () => {
@@ -63,8 +63,9 @@ test('direct and queued Facebook article posts use a bounded preview and retain 
     link: url, imageUrl: 'https://example.com/image.jpg', pageId: 'tips', accessToken: 'test', pageKey: 'tips' });
   assert.doesNotMatch(caption, /7 a\.m\.|\$150|every exception/);
   assert.match(caption, /AI-generated illustrative footage/);
-  assert.match(caption, /utm_source=facebook/);
-  assert.match(caption, /utm_campaign=disney_world_tips_daily/);
+  // Short vanity URL in the caption; GA4 tags are applied on /go/s redirect.
+  assert.match(caption, /\/go\/s\/fbt\/epcot-dining-guide/);
+  assert.match(caption, /Click here for the full tip:|Full guide:/i);
 });
 
 test('automatic park Reel narration uses a preview instead of reading the full synopsis', () => {

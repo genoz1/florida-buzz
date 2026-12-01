@@ -43,29 +43,31 @@ function instagramHashtagsForCategory(category) {
 }
 
 /**
- * Instagram: concise preview, then the real story URL (plain text — IG does
- * not make caption links clickable for most accounts), then a short hashtag set.
- * Never ship "link in bio" alone when we have an article URL.
+ * Instagram: concise preview, then a short "Click here" + vanity story URL
+ * (IG usually does not make caption links clickable; short URL is still copyable),
+ * then a short hashtag set. Never ship "link in bio" alone when we have an article URL.
  */
 function toInstagramCaption(fbCaption, category = null, articleUrl = null) {
+  const { clickHereStoryLine } = require('./socialTracking');
   const core = compactSocialPreview(stripStorySuffix(fbCaption));
   if (!core) return core;
   const hashtags = instagramHashtagsForCategory(category);
   const withCta = core;
   const url = String(articleUrl || '').trim();
   const linkBlock = url
-    ? (url.includes(core) || withCta.includes(url) ? null : `Full story:\n${url}`)
+    ? (url.includes(core) || withCta.includes(url) ? null : clickHereStoryLine(url, { kind: 'story' }))
     : 'Full story — link in bio';
   return linkBlock ? `${withCta}\n\n${linkBlock}\n\n${hashtags}` : `${withCta}\n\n${hashtags}`;
 }
 
 /**
- * Threads: a short preview followed by a clear route to the complete story.
+ * Threads: a short preview followed by a clear "Click here" route to the story.
  */
 function toThreadsPost(fbCaption, articleUrl) {
+  const { clickHereStoryLine } = require('./socialTracking');
   const core = compactSocialPreview(stripStorySuffix(fbCaption));
   const prompt = core || 'Read the full story.';
-  return articleUrl ? `${prompt}\n\nFull story:\n${articleUrl}` : prompt;
+  return articleUrl ? `${prompt}\n\n${clickHereStoryLine(articleUrl, { kind: 'story' })}` : prompt;
 }
 
 /**

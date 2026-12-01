@@ -97,16 +97,11 @@ test('matchBoardsByName maps catalog boards without creating duplicates', () => 
   assert.match(PINTEREST_PROFILE_URL, /disneyworldtipsdaily/);
 });
 
-test('pinterest article links keep Florida Buzz destination with tracking params', () => {
+test('pinterest article links use short vanity URLs (UTMs applied on redirect)', () => {
   const link = pinterestArticleLink('magic-kingdom-rope-drop', {
     SITE_URL: 'https://thefloridabuzz.com',
   });
-  const url = new URL(link);
-  assert.equal(url.origin + url.pathname, 'https://thefloridabuzz.com/article/magic-kingdom-rope-drop');
-  assert.equal(url.searchParams.get('utm_source'), 'pinterest');
-  assert.equal(url.searchParams.get('utm_medium'), 'organic_social');
-  assert.equal(url.searchParams.get('utm_campaign'), 'disney_world_tips_daily');
-  assert.equal(url.searchParams.get('utm_content'), 'magic-kingdom-rope-drop');
+  assert.equal(link, 'https://thefloridabuzz.com/go/s/pin/magic-kingdom-rope-drop');
 });
 
 test('disney tips pin copy explains a useful planning benefit', () => {
@@ -183,7 +178,7 @@ test('publishArticlePin dry-run routes eligible WDW guides to the dining board',
   });
   assert.equal(result.status, 'dry_run');
   assert.equal(result.boardId, 'dining-board');
-  assert.match(result.link, /utm_source=pinterest/);
+  assert.match(result.link, /\/go\/s\/pin\/epcot-snacks/);
 });
 
 test('homepage head includes Pinterest domain verification meta', () => {

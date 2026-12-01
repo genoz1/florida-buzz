@@ -760,11 +760,11 @@ function buildReelCaption(article, mode = PARK_REEL_MODE_TIP, siteUrl) {
   // Instagram/YouTube often won't surface the first-comment link, so the
   // description itself must carry the story permalink for traffic.
   if (normalizeParkReelMode(mode) === PARK_REEL_MODE_DISNEY_NEWS) {
-    return `${base}\n\nHere's the latest Disney news from The Florida Buzz — would you use this tip on your next trip?\n\nFull story: ${storyUrl}`;
+    return `${base}\n\nHere's the latest Disney news from The Florida Buzz — would you use this tip on your next trip?\n\nClick here for the full story:\n${storyUrl}`;
   }
   const { label } = parkBrandFromArticle(article);
-  // Tips-community caption (Tips Page): useful tip + question + soft Florida Buzz link.
-  return `${base}\n\nDisney tip: save this ${label} move for your next park day.\n\nWould you try this?\n\nFull tip:\n${storyUrl}`;
+  // Tips-community caption (Tips Page): useful tip + question + short click CTA.
+  return `${base}\n\nDisney tip: save this ${label} move for your next park day.\n\nWould you try this?\n\nClick here for the full tip:\n${storyUrl}`;
 }
 
 function articlePermalink(article, siteUrl = process.env.SITE_URL || 'https://thefloridabuzz.com') {
@@ -778,9 +778,9 @@ function articlePermalink(article, siteUrl = process.env.SITE_URL || 'https://th
 function parkReelFirstComment(article, siteUrl, mode = PARK_REEL_MODE_TIP) {
   const link = articlePermalink(article, siteUrl);
   if (normalizeParkReelMode(mode) === PARK_REEL_MODE_DISNEY_NEWS) {
-    return `Read the full Disney story on TheFloridaBuzz.com:\n${link}`;
+    return `Click here for the full story:\n${link}`;
   }
-  return `Full tip:\n${link}`;
+  return `Click here for the full tip:\n${link}`;
 }
 
 /**

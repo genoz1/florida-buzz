@@ -236,7 +236,7 @@ test('automatic publisher reuses one master and journals every existing social c
   const save=async patch=>{Object.assign(pkg.data,patch);return pkg;};await publisher.publish({pkg,masterUrl:'https://signed.example/reel.mp4',coverImageUrl:'https://thefloridabuzz.com/cover.jpg',save});
   assert.deepEqual(calls.map(c=>c.name),['pinterest','facebook','instagram','threads']);for(const call of calls)assert.equal(call.input.videoUrl,'https://signed.example/reel.mp4');
   assert.ok(calls.find(c=>c.name==='pinterest').input.boardId);
-  assert.match(calls.find(c=>c.name==='pinterest').input.link,/utm_source=pinterest/);
+  assert.match(calls.find(c=>c.name==='pinterest').input.link,/\/go\/s\/pin\/magic-kingdom-morning-tips/);
   assert.ok(Object.values(pkg.data.publication).every(item=>item.status==='POSTED'));
   await publisher.publish({pkg,masterUrl:'https://signed.example/reel.mp4',coverImageUrl:'https://thefloridabuzz.com/cover.jpg',save});assert.equal(calls.length,4,'restart must not duplicate published channels');
 });

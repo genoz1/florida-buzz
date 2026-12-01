@@ -115,13 +115,13 @@ describe('facebookParkReel voice + captions', () => {
 
     const comment = parkReelFirstComment({ slug: 'lightning-lane-record-highs-worth-it' });
     assert.match(comment, /thefloridabuzz\.com\/article\/lightning-lane-record-highs-worth-it/i);
-    assert.match(comment, /Full tip:/i);
+    assert.match(comment, /Click here for the full tip:/i);
 
     const guideComment = parkReelFirstComment({
       slug: 'disney-world-trip-itinerary-framework',
       is_evergreen: true,
     });
-    assert.match(guideComment, /Full tip:/i);
+    assert.match(guideComment, /Click here for the full tip:/i);
     assert.match(
       buildReelCaption({ title: 'Disney boat tips', dek: 'Keep docks moving', category: 'theme-parks' }),
       /Disney tip: save this Disney move/i
@@ -132,7 +132,7 @@ describe('facebookParkReel voice + captions', () => {
       slug: 'disney-world-single-rider-queues',
       category: 'theme-parks',
     });
-    assert.match(tipCaption, /Full tip:\nhttps:\/\/thefloridabuzz\.com\/article\/disney-world-single-rider-queues/i);
+    assert.match(tipCaption, /Click here for the full tip:\nhttps:\/\/thefloridabuzz\.com\/article\/disney-world-single-rider-queues/i);
     assert.doesNotMatch(tipCaption, /More at thefloridabuzz\.com\s*$/i);
     const newsCaption = buildReelCaption({
       title: 'Lightning Lane prices',
@@ -140,7 +140,7 @@ describe('facebookParkReel voice + captions', () => {
       slug: 'lightning-lane-record-highs-worth-it',
       category: 'theme-parks',
     }, 'disney-news');
-    assert.match(newsCaption, /Full story:\s*https:\/\/thefloridabuzz\.com\/article\/lightning-lane-record-highs-worth-it/i);
+    assert.match(newsCaption, /Click here for the full story:\nhttps:\/\/thefloridabuzz\.com\/article\/lightning-lane-record-highs-worth-it/i);
   });
 
   it('ranks tip mode for guides and disney-news mode for recent Disney stories', () => {
