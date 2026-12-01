@@ -492,11 +492,44 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
   }
 
   const queuedVideos = new Set();
+  function useInlineYoutubeRender() {
+    // Tests / local debug can force in-process render. Production App Platform
+    // must use a child worker so /healthz keeps answering during ffmpeg/Jimp.
+    if (String(process.env.PODCASTS_YOUTUBE_INLINE || '').toLowerCase() === 'true') return true;
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'test') return true;
+    return false;
+  }
+
   function queueCreateVideo({ episode }) {
     if (queuedVideos.has(episode.id) || activeVideos.has(episode.id)) {
       return { queued: false, reason: 'already_running' };
     }
     queuedVideos.add(episode.id);
+
+    if (!useInlineYoutubeRender()) {
+      try {
+        const { spawn } = require('child_process');
+        const path = require('path');
+        const worker = path.join(__dirname, '../../scripts/podcast-youtube-render-worker.js');
+        const child = spawn(process.execPath, [worker, episode.id], {
+          detached: true,
+          stdio: ['ignore', 'inherit', 'inherit'],
+          env: process.env,
+        });
+        child.unref();
+        console.log(
+          `[podcasts] YouTube create-from-stills worker spawned for ${episode.id} (pid ${child.pid || 'n/a'})`
+        );
+        // Parent lock is only for duplicate clicks in this process; worker owns the render.
+        queuedVideos.delete(episode.id);
+        return { queued: true, mode: 'worker', pid: child.pid || null };
+      } catch (err) {
+        console.warn(
+          `[podcasts] YouTube worker spawn failed for ${episode.id} (${err.message}); falling back inline`
+        );
+      }
+    }
+
     setImmediate(() => {
       Promise.resolve()
         .then(() => createVideoFromApprovedStills(episode, { force: true }))
@@ -512,7 +545,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
         })
         .finally(() => queuedVideos.delete(episode.id));
     });
-    return { queued: true };
+    return { queued: true, mode: 'inline' };
   }
 
   return {
