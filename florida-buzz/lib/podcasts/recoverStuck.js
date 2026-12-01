@@ -5,11 +5,19 @@
  * - generation_runs stuck at "running" with no episode link
  * - episodes stuck at "generating_audio" with no finished master
  * - youtube_stills boards stuck at "building_video" after process death mid-render
+ * - youtube_stills boards left "approved" with last_error after a failed create/upload
+ * - youtube_stills boards stuck at "generating" after process death mid-stills
  *
- * Recover those so admin can open the episode and retry.
+ * Recover those so admin can open the episode and retry (or auto-retry video create).
  */
 
 const { getStillsBoard } = require('./youtubeStillsReview');
+
+function cloneOutline(episode) {
+  return episode.outline_json && typeof episode.outline_json === 'object'
+    ? { ...episode.outline_json }
+    : {};
+}
 
 async function recoverStuckPodcastWork(store, {
   showSlug,
@@ -17,11 +25,27 @@ async function recoverStuckPodcastWork(store, {
   recoverAudio = true,
   now = new Date(),
   staleMs = Number(process.env.PODCASTS_RUNNING_STALE_MS || 15 * 60 * 1000),
+  // Renders can take 30–60+ minutes; recover sooner than the old 2h default once
+  // the heartbeat is clearly dead, but still above a healthy full render.
   youtubeBuildingStaleMs = Number(
-    process.env.PODCASTS_YOUTUBE_BUILDING_STALE_MS || 2 * 60 * 60 * 1000
+    process.env.PODCASTS_YOUTUBE_BUILDING_STALE_MS || 90 * 60 * 1000
+  ),
+  // Failed create-from-stills leaves status=approved + last_error. Retry those.
+  youtubeRetryStaleMs = Number(
+    process.env.PODCASTS_YOUTUBE_RETRY_STALE_MS || 15 * 60 * 1000
+  ),
+  // Stills generation with no heartbeat / update → mark failed for manual regen.
+  youtubeGeneratingStaleMs = Number(
+    process.env.PODCASTS_YOUTUBE_GENERATING_STALE_MS || 45 * 60 * 1000
   ),
 } = {}) {
-  const recovered = { runs: 0, episodes: 0, youtubeBoards: 0 };
+  const recovered = {
+    runs: 0,
+    episodes: 0,
+    youtubeBoards: 0,
+    youtubeRetries: 0,
+    youtubeGenerating: 0,
+  };
   if (!store) return recovered;
 
   const runs = typeof store.listGenerationRuns === 'function'
@@ -70,24 +94,70 @@ async function recoverStuckPodcastWork(store, {
     }
 
     const board = getStillsBoard(episode);
-    if (board.status !== 'building_video' || board.youtube_url) continue;
     const boardUpdatedMs = Date.parse(board.updated_at || episode.updated_at || '') || 0;
-    if (!boardUpdatedMs || now.getTime() - boardUpdatedMs < youtubeBuildingStaleMs) continue;
+    const ageMs = boardUpdatedMs ? now.getTime() - boardUpdatedMs : null;
 
-    const outline =
-      episode.outline_json && typeof episode.outline_json === 'object'
-        ? { ...episode.outline_json }
-        : {};
-    outline.youtube_stills = {
-      ...board,
-      status: 'approved',
-      updated_at: now.toISOString(),
-      last_error:
-        'YouTube video build was interrupted (redeploy or process restart). Approved stills are kept — click Create YouTube video to retry.',
-    };
-    const updated = await store.updateEpisode(episode.id, { outline_json: outline });
-    recovered.youtubeBoards += 1;
-    if (onYoutubeRecovered) await onYoutubeRecovered(updated);
+    // Interrupted mid-render (process death / redeploy): reset to approved and requeue.
+    if (board.status === 'building_video' && !board.youtube_url) {
+      if (boardUpdatedMs && ageMs >= youtubeBuildingStaleMs) {
+        const outline = cloneOutline(episode);
+        outline.youtube_stills = {
+          ...board,
+          status: 'approved',
+          updated_at: now.toISOString(),
+          last_error:
+            'YouTube video build was interrupted (redeploy or process restart). Approved stills are kept — click Create YouTube video to retry.',
+        };
+        const updated = await store.updateEpisode(episode.id, { outline_json: outline });
+        recovered.youtubeBoards += 1;
+        if (onYoutubeRecovered) await onYoutubeRecovered(updated);
+      }
+      continue;
+    }
+
+    // Create/upload failed earlier and left approved + last_error with no URL.
+    // Auto-retry after a short cooldown so a one-off OOM / API blip self-heals.
+    if (
+      board.status === 'approved'
+      && board.last_error
+      && !board.youtube_url
+      && Array.isArray(board.items)
+      && board.items.length > 0
+      && board.items.every((item) => item.status === 'approved' && item.public_url)
+    ) {
+      if (boardUpdatedMs && ageMs >= youtubeRetryStaleMs) {
+        const outline = cloneOutline(episode);
+        const prior = String(board.last_error).slice(0, 400);
+        outline.youtube_stills = {
+          ...board,
+          status: 'approved',
+          updated_at: now.toISOString(),
+          last_error: `Auto-retrying YouTube create after prior failure: ${prior}`,
+        };
+        const updated = await store.updateEpisode(episode.id, { outline_json: outline });
+        recovered.youtubeRetries += 1;
+        if (onYoutubeRecovered) await onYoutubeRecovered(updated);
+      }
+      continue;
+    }
+
+    // Stills generation died mid-flight — surface a clear failure for manual regen.
+    if ((board.status === 'generating' || board.status === 'failed') && !board.youtube_url) {
+      if (board.status === 'generating' && boardUpdatedMs && ageMs >= youtubeGeneratingStaleMs) {
+        const outline = cloneOutline(episode);
+        const items = Array.isArray(board.items) ? board.items : [];
+        const hasReady = items.some((item) => item.public_url);
+        outline.youtube_stills = {
+          ...board,
+          status: hasReady ? 'ready_for_review' : 'failed',
+          updated_at: now.toISOString(),
+          last_error:
+            'YouTube stills generation was interrupted (redeploy or process restart). Regenerate stills or approve any that finished.',
+        };
+        await store.updateEpisode(episode.id, { outline_json: outline });
+        recovered.youtubeGenerating += 1;
+      }
+    }
   }
 
   return recovered;

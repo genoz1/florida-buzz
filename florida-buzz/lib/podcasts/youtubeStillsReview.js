@@ -101,7 +101,7 @@ function describeYoutubeProgress(episode, { now = Date.now() } = {}) {
       phase: 'building_video',
       label: stale ? 'YouTube build heartbeat overdue' : 'Building YouTube video',
       detail: stale
-        ? 'The renderer has stopped reporting. Interrupted builds are checked automatically and requeued after the recovery window.'
+        ? 'The renderer has stopped reporting. Interrupted builds are checked every minute and requeued after ~90 minutes without a heartbeat (PODCASTS_YOUTUBE_BUILDING_STALE_MS).'
         : 'Assembling approved stills with episode audio and uploading to YouTube. 85% identifies this stage, not frames completed. You can close this tab.',
       percent: 85,
       summary,
