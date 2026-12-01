@@ -75,17 +75,42 @@ function stableVisualKey({ episodeId = 'episode', segmentSlug = 'story', index =
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 20);
 }
 
-function allocateDurations({ segments, totalSeconds, introSeconds = 8.3, topicMeta = [] }) {
+function allocateDurations({
+  segments,
+  totalSeconds,
+  introSeconds = 8.3,
+  topicMeta = [],
+  segmentDurationsBySlug = null,
+} = {}) {
   if (!segments.length) return [];
   const safeTotal = Math.max(1, Number(totalSeconds) || 1);
   const bodySeconds = Math.max(1, safeTotal - Math.max(0, Number(introSeconds) || 0));
+  const timedLookup =
+    segmentDurationsBySlug && typeof segmentDurationsBySlug === 'object'
+      ? segmentDurationsBySlug
+      : null;
+  const hasTimed = Boolean(
+    timedLookup
+      && segments.every((segment) => Number(timedLookup[segment.slug]) > 0)
+  );
+  const timedSum = hasTimed
+    ? segments.reduce((sum, segment) => sum + Number(timedLookup[segment.slug]), 0)
+    : 0;
   const totalWords = Math.max(1, segments.reduce((sum, segment) => sum + Math.max(1, segment.words), 0));
   return segments.map((segment, index) => {
     const metadata = topicMeta.find((topic) => topic && topic.slug === segment.slug);
+    let durationSeconds;
+    if (hasTimed) {
+      // Prefer real TTS section lengths (scaled to the body window after the bumper).
+      durationSeconds = bodySeconds * (Number(timedLookup[segment.slug]) / timedSum);
+    } else {
+      durationSeconds = bodySeconds * (Math.max(1, segment.words) / totalWords);
+    }
     return {
       ...segment,
       ...(metadata || defaultTopic(segment, index)),
-      durationSeconds: bodySeconds * (Math.max(1, segment.words) / totalWords),
+      durationSeconds,
+      durationSource: hasTimed ? 'audio_section' : 'word_estimate',
     };
   });
 }
@@ -97,10 +122,17 @@ function buildScenePlan({
   topicMeta = [],
   imagesPerTopic = DEFAULT_IMAGES_PER_TOPIC,
   episodeId = 'episode',
+  segmentDurationsBySlug = null,
 } = {}) {
   const segments = parseMarkedSegments(scriptText);
   if (!segments.length) throw new Error('Podcast script has no usable segments');
-  const timed = allocateDurations({ segments, totalSeconds, introSeconds: bumperSeconds, topicMeta });
+  const timed = allocateDurations({
+    segments,
+    totalSeconds,
+    introSeconds: bumperSeconds,
+    topicMeta,
+    segmentDurationsBySlug,
+  });
   const scenes = [];
   // Keep one continuous cover through bumper + “Let’s go” so the train-horn outro
   // does not fade the same artwork off and back on.
@@ -122,8 +154,24 @@ function buildScenePlan({
       return;
     }
 
-    if (/midroll|partner|close|outro/.test(segment.slug)) {
-      scenes.push({ kind: 'brand', durationSeconds: segment.durationSeconds, label: segment.title, segmentSlug: segment.slug });
+    // Midroll audio is the Undercover Tourist partner beat — never show Like & Subscribe there.
+    // Keep the polished Like & Subscribe card for close/outro only.
+    if (/^(midroll|partner)\b/.test(segment.slug)) {
+      scenes.push({
+        kind: 'partner',
+        durationSeconds: segment.durationSeconds,
+        label: segment.title || 'Undercover Tourist',
+        segmentSlug: segment.slug,
+      });
+      return;
+    }
+    if (/^(close|outro)\b/.test(segment.slug)) {
+      scenes.push({
+        kind: 'brand',
+        durationSeconds: segment.durationSeconds,
+        label: segment.title,
+        segmentSlug: segment.slug,
+      });
       return;
     }
 

@@ -334,7 +334,76 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
 }
 
 /**
- * Mid/close YouTube brand beat: prefer the polished Like & Subscribe still
+ * Mid-roll partner beat for Undercover Tourist (matches the spoken partner pitch).
+ * Do not reuse the Like & Subscribe card here — that belongs on close/outro only.
+ */
+async function renderPartnerCard({
+  coverBuffer,
+  partnerName = 'Undercover Tourist',
+  eyebrow = 'FLORIDA BUZZ PARTNER',
+  lines = [
+    'Disney tickets & hotels',
+    'Link in the show notes',
+    'Booking there helps support this show',
+  ],
+  footer = 'thefloridabuzz.com/go/undercover',
+} = {}) {
+  const f = await fonts();
+  const image = rectangle(WIDTH, HEIGHT, 0x071628ff);
+  fillCircle(image, 360, 200, 220, 0x0d2740ff);
+  fillCircle(image, 1600, 860, 280, 0x0a2036ff);
+
+  if (coverBuffer) {
+    try {
+      const cover = await coverPanel(coverBuffer);
+      cover.cover({ w: 520, h: 520 });
+      image.composite(cover, 120, 220);
+    } catch {
+      /* optional cover */
+    }
+  }
+
+  await printGoldText(image, {
+    font: f.white32,
+    x: coverBuffer ? 720 : 160,
+    y: 220,
+    text: normalize(eyebrow),
+    maxWidth: coverBuffer ? 1080 : 1600,
+  });
+  image.print({
+    font: f.white64,
+    x: coverBuffer ? 720 : 160,
+    y: 280,
+    text: normalize(partnerName),
+    maxWidth: coverBuffer ? 1080 : 1600,
+    maxHeight: 160,
+  });
+
+  const startX = coverBuffer ? 720 : 160;
+  const maxWidth = coverBuffer ? 1080 : 1600;
+  (lines || []).slice(0, 4).forEach((line, index) => {
+    image.print({
+      font: f.white32,
+      x: startX,
+      y: 480 + index * 70,
+      text: normalize(line),
+      maxWidth,
+    });
+  });
+
+  image.composite(rectangle(WIDTH, 110, COLORS.deep), 0, HEIGHT - 110);
+  image.print({
+    font: f.white32,
+    x: 0,
+    y: HEIGHT - 72,
+    text: { text: normalize(footer), alignmentX: HorizontalAlign.CENTER },
+    maxWidth: WIDTH,
+  });
+  return image.getBuffer('image/png');
+}
+
+/**
+ * Close/outro YouTube brand beat: prefer the polished Like & Subscribe still
  * (castle fireworks + LIKE / SUBSCRIBE / TheFloridaBuzz.com). Falls back to a
  * simple cover card if the asset is missing.
  */
@@ -417,6 +486,7 @@ module.exports = {
   fitCoverFrame,
   renderAgendaCard,
   renderBrandCard,
+  renderPartnerCard,
   renderCaptionOverlay,
   renderThumbnailFrame,
   renderTopicBackground,

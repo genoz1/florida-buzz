@@ -26,6 +26,7 @@ const {
   fitCoverFrame,
   renderAgendaCard,
   renderBrandCard,
+  renderPartnerCard,
   renderCaptionOverlay,
   renderThumbnailFrame,
   renderTopicBackground,
@@ -927,6 +928,11 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
           });
         }
       }
+      const segmentDurationsBySlug =
+        episode?.outline_json?.audio_section_timings
+        && typeof episode.outline_json.audio_section_timings === 'object'
+          ? episode.outline_json.audio_section_timings
+          : null;
       const plan = buildScenePlan({
         scriptText: episode.script_text,
         totalSeconds,
@@ -934,7 +940,16 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         topicMeta,
         imagesPerTopic: cfg.youtubeImagesPerTopic,
         episodeId: episode.id,
+        segmentDurationsBySlug,
       });
+      if (segmentDurationsBySlug) {
+        console.log(`[podcasts] YouTube scene timing using stored TTS section durations for ${episode.id}`);
+      } else {
+        console.warn(
+          `[podcasts] YouTube scene timing using word-count estimates for ${episode.id} ` +
+            `(no outline_json.audio_section_timings yet — regenerate preview audio to improve sync)`
+        );
+      }
       const agendaFooter = episode.published_at
         ? `FLORIDA BUZZ: DISNEY - ${new Date(episode.published_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })}`
         : 'FLORIDA BUZZ: DISNEY WORLD';
@@ -975,6 +990,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         label: 'Florida Buzz Disney Podcast',
         cta: 'Like & Subscribe',
       });
+      const partnerBuffer = await renderPartnerCard({ coverBuffer });
       // Square podcast artwork must letterbox into 16:9 — never crop FLORIDA BUZZ off the top.
       const coverFrame = await fitCoverFrame(coverBuffer);
       const sceneClips = [];
@@ -1067,9 +1083,11 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
           const imageBuffer =
             scene.kind === 'agenda'
               ? agendaBuffer
-              : scene.kind === 'brand'
-                ? brandBuffer
-                : coverFrame;
+              : scene.kind === 'partner'
+                ? partnerBuffer
+                : scene.kind === 'brand'
+                  ? brandBuffer
+                  : coverFrame;
           await fs.promises.writeFile(imagePath, imageBuffer);
           await runFfmpeg([
             '-loop', '1', '-i', imagePath,
