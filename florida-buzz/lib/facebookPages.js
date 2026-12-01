@@ -3,15 +3,19 @@
 /**
  * Dual Facebook Page routing for Florida Buzz.
  *
- * - main  → Florida Buzz (news, brand, site tools)
- * - tips  → Disney tips community Page (guides / tips & tricks), still linking
- *           to thefloridabuzz.com tip/guide URLs
+ * - main  → Florida Buzz (news, brand, site tools, non-Disney tips/guides)
+ * - tips  → Disney World Tips Daily — Walt Disney World tips/guides only
  *
  * Until FB_TIPS_PAGE_ID + FB_TIPS_PAGE_ACCESS_TOKEN are set, everything
  * keeps posting to the main Florida Buzz Page (no behavior change).
  */
 
 const { COMMENT_CTA_RE, stripStorySuffix } = require('./socialCopy');
+const {
+  EXCLUDE_RE: NON_WDW_EXCLUDE_RE,
+  WDW_SIGNAL_RE,
+  contentHaystack,
+} = require('./pinterestEligibility');
 
 const TIPS_PAGE_DEFAULT_NAME = 'Disney World Tips Daily';
 
@@ -70,10 +74,14 @@ function getFacebookPageCredentials(key, env = process.env) {
   };
 }
 
+/**
+ * Tippy shape only (guide / tips wording). Does NOT imply Disney World.
+ * Evergreen alone is not enough — callers must also pass Disney eligibility
+ * before routing to Disney World Tips Daily.
+ */
 function looksLikeTipContent(content = {}) {
-  if (content.isEvergreen === true || content.is_evergreen === true) return true;
   if (content.kind === 'guide' || content.contentKind === 'guide') return true;
-  if (content.pageTarget === 'tips') return true;
+  if (content.kind === 'tips_boost' || content.contentKind === 'tips_boost') return true;
   const hay = [
     content.slug,
     content.title,
@@ -86,25 +94,52 @@ function looksLikeTipContent(content = {}) {
 }
 
 /**
+ * Disney World Tips Daily gate: WDW signal required; Universal / SeaWorld /
+ * cruises / beaches / space / Disneyland etc. never qualify.
+ * Engagement this-or-that posts are Disney-authored when the tips Page is live.
+ */
+function isDisneyWorldTipsEligible(content = {}) {
+  const kind = String(content.kind || content.contentKind || '').toLowerCase();
+  const hay = contentHaystack(content);
+
+  if (NON_WDW_EXCLUDE_RE.test(hay)) return false;
+
+  // Reaction posts for the tips community are generated as Disney park choices.
+  if (kind === 'engagement') return true;
+
+  if (WDW_SIGNAL_RE.test(hay)) return true;
+
+  // Soft Disney mention without full WDW park list (still not Universal/cruise).
+  if (/\bdisney\b/i.test(hay) && !/\b(cruise|land|anaheim)\b/i.test(hay)) {
+    return TIP_CONTENT_RE.test(hay) || kind === 'tip_reel' || kind === 'tips_boost' || kind === 'guide';
+  }
+
+  return false;
+}
+
+/**
  * Decide which Facebook Page(s) should receive this content.
  * Returns one or more page keys. Unknown / unconfigured tips falls back to main.
+ * Non-Disney tip/guide content always stays on Florida Buzz.
  *
  * @returns {FacebookPageKey[]}
  */
 function resolveFacebookPageTargets(content = {}, env = process.env) {
+  if (!tipsPageEnabled(env)) return ['main'];
+
   const explicit = String(content.pageTarget || content.facebookPage || '').toLowerCase();
-  if (explicit === 'main' || explicit === 'tips') {
-    if (explicit === 'tips' && !tipsPageEnabled(env)) return ['main'];
-    return [explicit];
+  if (explicit === 'main') return ['main'];
+  if (explicit === 'tips') {
+    return isDisneyWorldTipsEligible(content) ? ['tips'] : ['main'];
   }
 
-  // Engagement / tip park reels / evergreen guides → tips page when live.
   const kind = String(content.kind || content.contentKind || '').toLowerCase();
-  if (['engagement', 'tip_reel', 'guide', 'tips_boost'].includes(kind) || looksLikeTipContent(content)) {
-    return tipsPageEnabled(env) ? ['tips'] : ['main'];
+  const tippyKind = ['engagement', 'tip_reel', 'guide', 'tips_boost'].includes(kind);
+  if ((tippyKind || looksLikeTipContent(content)) && isDisneyWorldTipsEligible(content)) {
+    return ['tips'];
   }
 
-  // News, brand, newsletter, city roundups, disney-news reels → Florida Buzz.
+  // News, brand, newsletter, city roundups, non-Disney guides, disney-news reels → Florida Buzz.
   return ['main'];
 }
 
@@ -169,6 +204,7 @@ module.exports = {
   TIP_CONTENT_RE,
   formatTipsPageCaption,
   getFacebookPageCredentials,
+  isDisneyWorldTipsEligible,
   looksLikeTipContent,
   resolveFacebookPageConfigs,
   resolveFacebookPageTargets,

@@ -21,6 +21,7 @@ const { supabase } = require('../lib/supabase');
 const { postToRoutedFacebookPages } = require('../lib/facebook');
 const { isNonArticleFacebookAllowed } = require('../lib/facebookDistribution');
 const {
+  isDisneyWorldTipsEligible,
   looksLikeTipContent,
   tipsPageEnabled,
 } = require('../lib/facebookPages');
@@ -93,10 +94,15 @@ async function pickTipCandidate() {
   const recent = await recentlyPostedTipsSlugs();
   const scored = data
     .filter((row) => row.slug && !recent.has(String(row.slug).toLowerCase()))
+    .filter((row) => isDisneyWorldTipsEligible({
+      ...row,
+      kind: 'tips_boost',
+      is_evergreen: true,
+    }))
     .map((row) => {
       let score = 0;
       if (looksLikeTipContent(row)) score += 5;
-      if (/\b(disney|magic kingdom|epcot|hollywood|animal kingdom|lightning lane|rope drop)\b/i.test(
+      if (/\b(magic kingdom|epcot|hollywood|animal kingdom|lightning lane|rope drop|disney springs)\b/i.test(
         `${row.title} ${row.dek || ''} ${row.category || ''}`
       )) score += 3;
       if (row.image_url) score += 1;

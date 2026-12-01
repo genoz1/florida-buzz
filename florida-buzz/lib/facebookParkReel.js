@@ -959,10 +959,21 @@ async function publishParkReel({
   const link = articleUrl || articlePermalink(article);
   const firstCommentText = parkReelFirstComment(article, undefined, reelMode);
 
-  // Tip Reels → Disney tips Page when configured; Disney-news Reels stay on Florida Buzz.
-  const pageKey = reelMode === PARK_REEL_MODE_TIP ? 'tips' : 'main';
-  const { getFacebookPageCredentials, tipsPageEnabled } = require('./facebookPages');
-  const targetKey = (pageKey === 'tips' && tipsPageEnabled()) ? 'tips' : 'main';
+  // Tip Reels → Disney World Tips Daily only when the story is WDW-eligible;
+  // Universal/SeaWorld/etc. tip Reels (and Disney-news) stay on Florida Buzz.
+  const {
+    getFacebookPageCredentials,
+    isDisneyWorldTipsEligible,
+    tipsPageEnabled,
+  } = require('./facebookPages');
+  const tipEligible = reelMode === PARK_REEL_MODE_TIP
+    && tipsPageEnabled()
+    && isDisneyWorldTipsEligible({
+      ...article,
+      kind: 'tip_reel',
+      is_evergreen: Boolean(article?.is_evergreen || article?.isEvergreen),
+    });
+  const targetKey = tipEligible ? 'tips' : 'main';
   const page = getFacebookPageCredentials(targetKey);
 
   const result = await postToFacebookPage({

@@ -13,13 +13,17 @@ Suggested Page name: **Disney World Tips Daily**
 
 | Content | Facebook Page | Link goes to |
 | --- | --- | --- |
-| Evergreen guides / tip stories | Disney tips Page | `thefloridabuzz.com/article/...` tip/guide |
-| Tip park Reels | Disney tips Page | Florida Buzz article |
+| **Walt Disney World** tip/guide stories only | Disney tips Page | `thefloridabuzz.com/article/...` tip/guide |
+| WDW tip park Reels | Disney tips Page | Florida Buzz article |
 | Engagement this-or-that (Disney park choices) | Disney tips Page | Florida Buzz homepage / tip URL |
-| Tips boost (extra evergreen tips, 3×/day) | Disney tips Page | Florida Buzz tip/guide URL |
+| Tips boost (WDW evergreen only, 3×/day) | Disney tips Page | Florida Buzz tip/guide URL |
+| Universal / SeaWorld / beaches / space / cruises / other Florida tips | Florida Buzz | Florida Buzz article |
 | News articles | Florida Buzz | Florida Buzz article |
 | Brand / newsletter promos | Florida Buzz | Florida Buzz |
 | Disney-news Reels | Florida Buzz | Florida Buzz article |
+
+**Gate:** `isDisneyWorldTipsEligible` — a WDW park/planning signal is required.
+Category `theme-parks`, kind `guide`, or `is_evergreen` alone is **not** enough.
 
 Until `FB_TIPS_PAGE_ID` + `FB_TIPS_PAGE_ACCESS_TOKEN` are set, everything
 keeps posting to Florida Buzz only.

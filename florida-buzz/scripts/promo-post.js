@@ -98,15 +98,15 @@ async function run() {
   if (!feedGate.ok) {
     console.log(`  [skip] Facebook promo: ${feedGate.reason} — ${feedGate.detail}`);
   } else {
-    // Guide promos → Disney tips Page; brand/newsletter → Florida Buzz.
-    const pageTarget = type === 'guide' ? 'tips' : 'main';
+    // Guide promos → Disney World Tips Daily only when WDW-eligible;
+    // non-Disney guides + brand/newsletter stay on Florida Buzz.
     const ok = await postToRoutedFacebookPages(
       {
-        pageTarget,
         kind: type === 'guide' ? 'guide' : 'promo',
         title: post.title,
         category: post.category,
         slug: post.slug,
+        dek: post.fbCaption || post.message,
         is_evergreen: type === 'guide',
       },
       {
