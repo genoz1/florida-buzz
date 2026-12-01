@@ -25,14 +25,15 @@ async function recoverStuckPodcastWork(store, {
   recoverAudio = true,
   now = new Date(),
   staleMs = Number(process.env.PODCASTS_RUNNING_STALE_MS || 15 * 60 * 1000),
-  // Renders can take 30–60+ minutes; recover sooner than the old 2h default once
-  // the heartbeat is clearly dead, but still above a healthy full render.
+  // Heartbeat refreshes every 30s while rendering. UI marks overdue after 2m.
+  // Recover after ~20m without a heartbeat so a dead process does not sit for hours,
+  // while still allowing a healthy long ffmpeg/upload to finish.
   youtubeBuildingStaleMs = Number(
-    process.env.PODCASTS_YOUTUBE_BUILDING_STALE_MS || 90 * 60 * 1000
+    process.env.PODCASTS_YOUTUBE_BUILDING_STALE_MS || 20 * 60 * 1000
   ),
   // Failed create-from-stills leaves status=approved + last_error. Retry those.
   youtubeRetryStaleMs = Number(
-    process.env.PODCASTS_YOUTUBE_RETRY_STALE_MS || 15 * 60 * 1000
+    process.env.PODCASTS_YOUTUBE_RETRY_STALE_MS || 10 * 60 * 1000
   ),
   // Stills generation with no heartbeat / update → mark failed for manual regen.
   youtubeGeneratingStaleMs = Number(

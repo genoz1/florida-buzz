@@ -900,6 +900,43 @@ function createAdminRouter({
     })
   );
 
+  // Dead heartbeat / redeploy mid-render: reset building_video → approved and requeue create.
+  // Does NOT regenerate stills (unlike /youtube-retry).
+  router.post(
+    '/episodes/:id/youtube-stills/unstick-create',
+    handle(async (req, res) => {
+      const episode = await store.getEpisodeById(req.params.id);
+      if (!episode) return res.status(404).send('Episode not found');
+      if (!checkCsrf(episode.id, req.body.csrf)) return res.status(403).send('Expired or invalid form token');
+      if (episode.status !== 'published') throw new Error('Unstick YouTube requires a published episode');
+      if (!stillsReview) throw new Error('YouTube stills review is unavailable');
+      const board = getStillsBoard(episode);
+      if (board.youtube_url) {
+        throw new Error('YouTube video already published for this episode');
+      }
+      if (!stillsReview.allStillsApproved(board)) {
+        throw new Error('Approve every YouTube still before unsticking create');
+      }
+      const outline =
+        episode.outline_json && typeof episode.outline_json === 'object'
+          ? { ...episode.outline_json }
+          : {};
+      outline.youtube_stills = {
+        ...board,
+        status: 'approved',
+        updated_at: new Date().toISOString(),
+        last_error:
+          'Manually unstuck building_video (dead heartbeat / interrupted render). Approved stills kept — requeueing Create YouTube video.',
+      };
+      const updated = await store.updateEpisode(episode.id, { outline_json: outline });
+      stillsReview.queueCreateVideo({ episode: { ...updated, status: 'published' } });
+      res.redirect(
+        303,
+        `/admin/podcasts/episodes/${episode.id}?notice=${encodeURIComponent('youtube-video-unstick-queued')}`
+      );
+    })
+  );
+
   router.post(
     '/episodes/:id/youtube-stills/update-description',
     handle(async (req, res) => {

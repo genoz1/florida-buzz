@@ -315,6 +315,12 @@
       <input type="hidden" name="csrf" value="<%= csrf %>">
       <button class="btn" type="submit">Create YouTube video</button>
     </form>
+    <% if (stills.status === 'building_video' && !stills.youtube_url) { %>
+    <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/unstick-create" style="display:inline" onsubmit="return confirm('Unstick this YouTube build and retry create from the approved stills? Only use if the heartbeat is overdue.');">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <button class="btn btn-secondary" type="submit">Unstick YouTube build</button>
+    </form>
+    <% } %>
     <% } else if (stills.items && stills.items.length) { %>
       <p class="notice">Create YouTube video stays locked until every still below is approved.</p>
     <% } %>
