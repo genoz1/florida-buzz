@@ -26,6 +26,11 @@ const COVER_INTRO_CAPTION = 'Welcome aboard. Your next stop, the Florida Buzz Di
  * on YouTube midroll + close beats.
  */
 const LIKE_SUBSCRIBE_CARD_PATH = path.join(__dirname, '../../public/images/youtube-like-subscribe.png');
+/** ChatGPT midroll partner still — Undercover Tourist tickets CTA (16:9). */
+const UNDERCOVER_TOURIST_MIDROLL_CARD_PATH = path.join(
+  __dirname,
+  '../../public/images/youtube-undercover-tourist-midroll.png'
+);
 
 function fontPath(size, color) {
   const pluginRoot = path.resolve(path.dirname(require.resolve('@jimp/plugin-print')), '../..');
@@ -335,6 +340,7 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
 
 /**
  * Mid-roll partner beat for Undercover Tourist (matches the spoken partner pitch).
+ * Prefer the polished ChatGPT still; fall back to a generated card.
  * Do not reuse the Like & Subscribe card here — that belongs on close/outro only.
  */
 async function renderPartnerCard({
@@ -348,6 +354,18 @@ async function renderPartnerCard({
   ],
   footer = 'thefloridabuzz.com/go/undercover',
 } = {}) {
+  try {
+    if (fs.existsSync(UNDERCOVER_TOURIST_MIDROLL_CARD_PATH)) {
+      const card = await Jimp.read(UNDERCOVER_TOURIST_MIDROLL_CARD_PATH);
+      card.cover({ w: WIDTH, h: HEIGHT });
+      return card.getBuffer('image/png');
+    }
+  } catch (err) {
+    console.warn(
+      `[podcasts] Undercover Tourist midroll card missing/unreadable (${err.message}); using generated fallback`
+    );
+  }
+
   const f = await fonts();
   const image = rectangle(WIDTH, HEIGHT, 0x071628ff);
   fillCircle(image, 360, 200, 220, 0x0d2740ff);
@@ -481,6 +499,7 @@ module.exports = {
   COVER_INTRO_CAPTION,
   HEIGHT,
   LIKE_SUBSCRIBE_CARD_PATH,
+  UNDERCOVER_TOURIST_MIDROLL_CARD_PATH,
   WIDTH,
   eyebrowFromCategory,
   fitCoverFrame,
