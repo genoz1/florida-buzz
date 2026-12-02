@@ -213,14 +213,21 @@ test('brand card uses the polished Like & Subscribe still', async () => {
   assert.notEqual(frame.getPixelColor(40, 40), 0x0e3b43ff);
 });
 
-test('partner card is a dedicated Undercover Tourist midroll still', async () => {
+test('partner card uses the ChatGPT Undercover Tourist midroll still', async () => {
   const { Jimp } = require('jimp');
-  const { renderPartnerCard } = require('../lib/podcasts/videoCards');
+  const {
+    renderPartnerCard,
+    UNDERCOVER_TOURIST_MIDROLL_CARD_PATH,
+  } = require('../lib/podcasts/videoCards');
+  assert.ok(
+    fs.existsSync(UNDERCOVER_TOURIST_MIDROLL_CARD_PATH),
+    'youtube-undercover-tourist-midroll.png must ship with the app'
+  );
   const buffer = await renderPartnerCard({});
   const frame = await Jimp.read(buffer);
   assert.equal(frame.width, 1920);
   assert.equal(frame.height, 1080);
-  // Distinct from the Like & Subscribe fireworks still / teal fallback.
+  // Distinct from the flat teal Like & Subscribe fallback fill.
   assert.notEqual(frame.getPixelColor(40, 40), 0x0e3b43ff);
 });
 
