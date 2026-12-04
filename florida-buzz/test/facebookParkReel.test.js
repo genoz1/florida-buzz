@@ -341,6 +341,12 @@ describe('facebookParkReel daily catch-up', () => {
 });
 
 describe('facebookParkReel vertical render', () => {
+  it('does not use zoompan Ken Burns motion on still clips', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../lib/facebookParkReel.js'), 'utf8');
+    assert.equal(/zoompan\s*=/.test(source), false);
+    assert.match(source, /holdCoverStill/);
+  });
+
   it('cover-crops landscape stills to 720x1280 with square pixels (DAR 9:16)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'park-reel-sar-'));
     const still = path.join(dir, 'landscape.jpg');

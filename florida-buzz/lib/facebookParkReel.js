@@ -6,9 +6,10 @@ const { compactSocialPreview } = require('./socialPreview');
  *
  * Prefers evergreen guides + tips/tricks posts (still park/cruise only).
  * NOT the fal Seedance guide-reels pipeline. Uses article/park still photos
- * with a slow zoom/pan (cover-crop + setsar=1 → true 720x1280 / 9:16 even when
- * the article still is landscape), Geno ElevenLabs VO (eleven_v4) that mentions
- * tips and tricks, and kinetic captions aligned to the spoken script.
+ * as steady cover-cropped frames (no zoompan — Gene found Ken Burns jerky on
+ * Tips Daily), setsar=1 → true 720x1280 / 9:16 even when the article still is
+ * landscape, Geno ElevenLabs VO (eleven_v4) that mentions tips and tricks, and
+ * kinetic captions aligned to the spoken script.
  * Publishes via Meta /video_reels (not letterboxing Page /videos).
  *
  * Status: daily cron is wired in server.js when FB_PARK_REEL_ENABLED=true
@@ -555,33 +556,41 @@ async function resolveStillImage(source, destPath) {
 }
 
 /**
- * Slow zoom + slight pan on a still photo → true 720x1280 (9:16).
+ * Hold a still photo as a steady 720x1280 (9:16) clip — no zoom/pan.
  *
  * Cover-crop landscape/portrait stills (no letterbox/pillarbox). Force
  * setsar=1 — landscape article photos otherwise leave SAR≈256:81 / DAR=16:9
  * on a 720x1280 pixel buffer, and Facebook plays that as a letterboxed
  * landscape video (Gene's cruise Reel screenshot).
+ *
+ * Previously used ffmpeg zoompan (Ken Burns). That looked jerky on Tips Daily
+ * Reels, so motion was removed; keep the old export name as an alias.
  */
-function slowZoomPanStill(input, output, frames, { zoomEnd = 1.12, pan = 'up' } = {}) {
+function holdCoverStill(input, output, frames) {
   const fps = 30;
-  const panExpr = pan === 'down'
-    ? `y='ih/2-(ih/zoom/2)+0.18*on'`
-    : `y='ih/2-(ih/zoom/2)-0.18*on'`;
+  const seconds = Math.max(1 / fps, Number(frames) / fps);
   runFfmpeg([
     '-y',
     '-loop', '1',
     '-i', input,
     '-vf',
-    // Cover into a tall work canvas, then Ken Burns → exact 720x1280 square pixels.
-    `scale=900:1600:force_original_aspect_ratio=increase,crop=900:1600,zoompan=z='min(1+0.0012*on,${zoomEnd})':x='iw/2-(iw/zoom/2)':${panExpr}:d=1:s=720x1280:fps=${fps},setsar=1,setdar=9/16,format=yuv420p`,
+    // Cover-crop to exact 720x1280 square pixels — static hold, no zoompan.
+    'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,setdar=9/16,format=yuv420p,fps=30',
+    '-t', String(seconds),
     '-frames:v', String(frames),
     '-an',
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', '20',
     '-aspect', '9:16',
+    '-r', String(fps),
     output,
   ]);
+}
+
+/** @deprecated Use holdCoverStill — kept so older callers/tests keep working. */
+function slowZoomPanStill(input, output, frames, _opts = {}) {
+  return holdCoverStill(input, output, frames);
 }
 
 /**
@@ -792,7 +801,7 @@ async function renderParkReelFromArticle(article, {
   tmpDir = process.env.FB_PARK_REEL_TMP_DIR || '/tmp/fb-park-reel',
   durationSec = 12,
   siteUrl = process.env.SITE_URL || 'https://thefloridabuzz.com',
-  /** Optional local file paths (skip network). When 2+ stills, each gets a slow zoom/pan. */
+  /** Optional local file paths (skip network). When 2+ stills, each is held as a steady clip. */
   imagePaths = null,
   masterFileName = null,
   captions = null,
@@ -859,10 +868,7 @@ async function renderParkReelFromArticle(article, {
   const renderedClips = [];
   for (const clip of clipPaths) {
     const clipOut = path.join(tmpDir, `${slugSafe}-clip-${clip.index}.mp4`);
-    slowZoomPanStill(clip.stillPath, clipOut, clip.frames, {
-      zoomEnd: clip.index % 2 === 0 ? 1.14 : 1.11,
-      pan: clip.index % 2 === 0 ? 'up' : 'down',
-    });
+    holdCoverStill(clip.stillPath, clipOut, clip.frames);
     renderedClips.push(clipOut);
   }
 
@@ -1253,6 +1259,7 @@ module.exports = {
   scoreParkReelCandidate,
   shouldRunParkReelCatchUp,
   slugFromParkReelLogDetail,
+  holdCoverStill,
   slowZoomPanStill,
   phraseChunksFromSpoken,
   splitCaptionChunk,
