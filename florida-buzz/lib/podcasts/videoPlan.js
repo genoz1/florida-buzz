@@ -60,12 +60,45 @@ function cleanTitle(value, fallback = 'Disney World Update') {
   return text.split(' ').slice(0, 11).join(' ');
 }
 
+const SPOKEN_OPENER = /^(let'?s|today|so|okay|ok|all right|now|first|next|well|we|i|this|there|here|and)\b/i;
+const TRAILING_HEADLINE_WORD = /^(a|an|and|at|for|from|in|of|on|the|to|with)$/i;
+
+function clipHeadline(value, maxWords = 6) {
+  const raw = String(value || '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u2013\u2014]/g, '-')
+    .split(/[:|]|\s+-\s+/)[0]
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = raw.split(' ').filter(Boolean).slice(0, Math.max(1, maxWords));
+  while (words.length > 1 && TRAILING_HEADLINE_WORD.test(words[words.length - 1])) words.pop();
+  return words.join(' ');
+}
+
+/** On-screen story title: a short headline, never the host's opening sentence. */
+function storyHeadline(value, fallback = '') {
+  const text = clipHeadline(value, 6);
+  const words = text.split(' ').filter(Boolean);
+  if (words.length < 2 || words.length > 6) return fallback;
+  if (text.length > 42) return fallback;
+  if (SPOKEN_OPENER.test(text)) return fallback;
+  if (/[,:;]/.test(text)) return fallback;
+  return text;
+}
+
+function sourceStoryTitle(source, fallback = 'Disney World Update') {
+  const titled = storyHeadline(source && source.title, '') || clipHeadline(source && source.title, 5);
+  if (!titled || SPOKEN_OPENER.test(titled) || titled.length > 42) return fallback;
+  return titled;
+}
+
 function defaultTopic(segment, index) {
-  const firstLine = String(segment.text || '').split(/\n+/).find((line) => plainSpeech(line)) || '';
   return {
     slug: segment.slug,
-    title: cleanTitle(firstLine, `Disney World Update ${index + 1}`),
-    category: segment.slug.replace(/-\d+$/, '') || 'disney-world-news',
+    title: `Disney World Update ${index + 1}`,
+    description: '',
+    category: 'disney-world-news',
   };
 }
 
@@ -223,9 +256,9 @@ function splitCaptionChunks(speech, count = 2) {
  * instead of freezing one long line for the whole still.
  */
 function captionBeatsFromSpeech(speech, durationSeconds, {
-  maxWordsPerBeat = 8,
-  maxCharsPerBeat = 42,
-  minBeatSeconds = 1.1,
+  maxWordsPerBeat = 18,
+  maxCharsPerBeat = 120,
+  minBeatSeconds = 2.2,
 } = {}) {
   const duration = Math.max(0.8, Number(durationSeconds) || 1);
   const words = plainSpeech(speech).split(/\s+/).filter(Boolean);
@@ -273,6 +306,8 @@ module.exports = {
   buildScenePlan,
   captionBeatsFromSpeech,
   cleanTitle,
+  sourceStoryTitle,
+  storyHeadline,
   parseMarkedSegments,
   plainSpeech,
   splitCaptionChunks,

@@ -8,7 +8,7 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { generateValidatedImageResult } = require('../imageGen');
 const { probeMp3DurationSec } = require('./audioPipeline');
-const { buildScenePlan, parseMarkedSegments } = require('./videoPlan');
+const { buildScenePlan, parseMarkedSegments, sourceStoryTitle, storyHeadline } = require('./videoPlan');
 const {
   broadenVisualPrompt,
   buildSpecificSubjectPrompt,
@@ -196,14 +196,37 @@ function parseJsonObject(value) {
   }
 }
 
-async function planTopicVisuals({ episode, aiText }) {
+function articleSources(sources) {
+  const list = Array.isArray(sources) ? sources.filter((source) => source && source.title) : [];
+  const articles = list.filter((source) => source.source_kind === 'article');
+  return articles.length ? articles : list;
+}
+
+function topicsFromSources(storySegments, articles) {
+  return storySegments.map((segment, index) => ({
+    slug: segment.slug,
+    title: sourceStoryTitle(articles[index], `Disney World Update ${index + 1}`),
+    description: '',
+    category: 'disney-world-news',
+    prompts: [],
+  }));
+}
+
+async function planTopicVisuals({ episode, aiText, sources = [] }) {
   const segments = parseMarkedSegments(episode.script_text || '');
   const storySegments = segments.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug));
-  if (!storySegments.length || !aiText?.generateText) return [];
+  const articles = articleSources(sources);
+  const fallbackTopics = () => topicsFromSources(storySegments, articles);
+  if (!storySegments.length || !aiText?.generateText) return fallbackTopics();
   // Keep evidence short so the model returns valid JSON under the token budget.
-  const evidence = storySegments.map((segment) => ({ slug: segment.slug, transcript: segment.text.slice(0, 900) }));
+  const evidence = storySegments.map((segment, index) => ({
+    slug: segment.slug,
+    sourceTitle: articles[index]?.title || '',
+    transcript: segment.text.slice(0, 700),
+  }));
   const system = `You plan accurate cinematic illustrated visuals for the Florida Buzz Disney World news podcast YouTube episode.
 Return strict JSON only (no markdown): {"topics":[{"slug":"story-1","title":"short on-screen topic title","description":"max 5 words, under 32 characters","category":"stable-reusable-category","prompts":["prompt 1","prompt 2"]}]}.
+Each title is a 2-6 word headline of the place or subject, such as "Contemporary Resort" or "Nomad Lounge Perk". Never a spoken sentence and never the transcript's first line. When sourceTitle is present, base the title on that headline.
 Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use exactly two prompts per story. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that story. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display). Never people panels. Style: photorealistic travel photo intent, natural daylight, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
 Geography locks: Magic Kingdom ticket machines are at the entrance before the railroad bridge — never on Main Street with the castle. BoardWalk is pedestrian wood only. runDisney on park paths only. Contemporary monorail THROUGH the A-frame.`;
   const user = JSON.stringify({ episodeTitle: episode.title, segments: evidence });
@@ -213,16 +236,26 @@ Geography locks: Magic Kingdom ticket machines are at the entrance before the ra
       const parsed = parseJsonObject(raw);
       const topics = Array.isArray(parsed.topics) ? parsed.topics : [];
       if (!topics.length) throw new Error('Topic planner returned empty topics');
-      return topics;
+      return storySegments.map((segment, index) => {
+        const planned = topics.find((topic) => topic && topic.slug === segment.slug) || {};
+        return {
+          slug: segment.slug,
+          title: storyHeadline(planned.title, '')
+            || sourceStoryTitle(articles[index], `Disney World Update ${index + 1}`),
+          description: String(planned.description || '').replace(/\s+/g, ' ').trim(),
+          category: String(planned.category || 'disney-world-news').trim() || 'disney-world-news',
+          prompts: Array.isArray(planned.prompts) ? planned.prompts.filter(Boolean).slice(0, 2) : [],
+        };
+      });
     } catch (err) {
       console.warn(`[podcasts] Topic visual planner attempt ${attempt} failed: ${err.message}`);
       if (attempt === 2) {
         console.warn('[podcasts] Continuing YouTube render with default story titles (planner JSON unusable)');
-        return [];
+        return fallbackTopics();
       }
     }
   }
-  return [];
+  return fallbackTopics();
 }
 
 function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
@@ -689,13 +722,20 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     };
   }
 
+  async function plannedTopicMeta(episode) {
+    const sources = typeof store.listSources === 'function'
+      ? await store.listSources(episode.id).catch(() => [])
+      : [];
+    return planTopicVisuals({ episode, aiText, sources });
+  }
+
   async function buildScenePlanForEpisode(episode, { forcePlan = false } = {}) {
     if (!episode.audio_url) throw new Error('Episode has no permanent audio URL');
     const show = await store.getShowById(episode.show_id);
     if (!show) throw new Error(`Show not found for episode ${episode.id}`);
     const [audioBuffer, topicMeta] = await Promise.all([
       fetchBuffer(episode.audio_url),
-      planTopicVisuals({ episode, aiText }),
+      plannedTopicMeta(episode),
     ]);
     const probedSeconds = await probeMp3DurationSec(audioBuffer, ffmpegPath);
     const totalSeconds = resolveVideoTotalSeconds(episode.duration_seconds, probedSeconds);
@@ -906,7 +946,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       const [audioBuffer, coverBuffer, topicMeta] = await Promise.all([
         fetchBuffer(episode.audio_url),
         fetchBuffer(episode.artwork_url || show.cover_url),
-        planTopicVisuals({ episode, aiText }),
+        plannedTopicMeta(episode),
       ]);
       await yieldEventLoop();
       console.log(

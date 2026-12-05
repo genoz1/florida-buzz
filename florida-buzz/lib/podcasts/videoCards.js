@@ -62,6 +62,26 @@ function normalize(value) {
     .trim();
 }
 
+function linesThatFit(font, text, maxWidth, maxLines = 2) {
+  const words = normalize(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let current = '';
+  const width = Math.max(40, Number(maxWidth) || 40);
+  const limit = Math.max(1, Number(maxLines) || 1);
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (current && measureText(font, next) > width) {
+      lines.push(current);
+      if (lines.length >= limit) return lines;
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current && lines.length < limit) lines.push(current);
+  return lines;
+}
+
 function wrapWords(text, maxChars = 42, maxLines = 2) {
   const words = normalize(text).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
@@ -200,26 +220,28 @@ async function renderTopicBackground(imageBuffer) {
   return photo.getBuffer('image/png');
 }
 
-/** Draw large white captions on a dark plate near the bottom of a transparent canvas. */
+/** Bottom captions: 32px type, two measured lines, so a full phrase fits without crowding. */
 async function paintCaptionPlate(image, caption, fontsBundle) {
-  const captionLines = wrapWords(caption, 36, 3);
+  const font = fontsBundle.white32;
+  const padX = 48;
+  const padY = 16;
+  const captionWidth = 1500;
+  const textWidth = captionWidth - padX * 2;
+  const captionLines = linesThatFit(font, caption, textWidth, 2);
   if (!captionLines.length) return null;
 
-  const lineHeight = 72;
-  const padX = 40;
-  const padY = 28;
-  const captionWidth = 1680;
+  const lineHeight = 46;
   const captionHeight = padY * 2 + captionLines.length * lineHeight;
   const captionX = Math.round((WIDTH - captionWidth) / 2);
   const captionY = HEIGHT - 56 - captionHeight;
   image.composite(rectangle(captionWidth, captionHeight, COLORS.captionPlate), captionX, captionY);
   captionLines.forEach((line, index) => {
     image.print({
-      font: fontsBundle.white64,
+      font,
       x: captionX + padX,
       y: captionY + padY + index * lineHeight,
       text: { text: line, alignmentX: HorizontalAlign.CENTER },
-      maxWidth: captionWidth - padX * 2,
+      maxWidth: textWidth,
     });
   });
   return { captionX, captionY, captionWidth, captionHeight };
@@ -246,14 +268,13 @@ async function renderTopicOverlay({ label, category, caption, aiLabel = false } 
   const image = new Jimp({ width: WIDTH, height: HEIGHT, color: 0x00000000 });
 
   const eyebrow = eyebrowFromCategory(category, label);
-  const title = normalize(label || 'Disney World Update');
-  const titleLines = wrapWords(title, 34, 2);
   const headerWidth = 860;
-  const headerHeight = 52 + titleLines.length * 48 + 24;
+  const titleLines = linesThatFit(f.white32, label || 'Disney World Update', headerWidth - 80, 2);
+  const headerHeight = 52 + Math.max(1, titleLines.length) * 48 + 24;
   image.composite(rectangle(headerWidth, headerHeight, COLORS.navy), 48, 40);
   await printGoldText(image, { font: f.white32, x: 72, y: 54, text: eyebrow, maxWidth: headerWidth - 56 });
   titleLines.forEach((line, index) => {
-    image.print({ font: f.white32, x: 72, y: 100 + index * 46, text: line, maxWidth: headerWidth - 56 });
+    image.print({ font: f.white32, x: 72, y: 100 + index * 48, text: line, maxWidth: headerWidth - 80 });
   });
 
   await paintCaptionPlate(image, caption, f);
@@ -312,17 +333,25 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
       text: { text: String(index + 1), alignmentX: HorizontalAlign.CENTER },
       maxWidth: 48,
     });
-    const title = normalize(topic.title);
+    const title = linesThatFit(f.white32, topic.title, 680, 1)[0] || 'Disney World Update';
     const blurb = shortAgendaBlurb(topic.description || topic.category || '');
-    image.print({ font: f.white32, x: 1060, y: y + 18, text: title, maxWidth: 680, maxHeight: 40 });
-    if (blurb && blurb.toLowerCase() !== title.toLowerCase()) {
+    const blurbLine = blurb && blurb.toLowerCase() !== title.toLowerCase()
+      ? linesThatFit(f.white32, blurb, 680, 1)[0]
+      : '';
+    image.print({
+      font: f.white32,
+      x: 1060,
+      y: y + (blurbLine ? 12 : 30),
+      text: title,
+      maxWidth: 680,
+    });
+    if (blurbLine) {
       image.print({
         font: f.white32,
         x: 1060,
-        y: y + 54,
-        text: blurb,
+        y: y + 56,
+        text: blurbLine,
         maxWidth: 680,
-        maxHeight: 36,
       });
     }
   });

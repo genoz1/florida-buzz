@@ -8,9 +8,11 @@ const {
   buildScenePlan,
   captionBeatsFromSpeech,
   parseMarkedSegments,
+  sourceStoryTitle,
   splitCaptionChunks,
   splitNamedOpen,
   stableVisualKey,
+  storyHeadline,
 } = require('../lib/podcasts/videoPlan');
 const {
   broadenVisualPrompt,
@@ -196,6 +198,16 @@ test('topic scenes carry short burned-in caption chunks', () => {
   assert.equal(chunks.join(' ').split(/\s+/).length, 40);
   const beats = captionBeatsFromSpeech(chunks[0], 20);
   assert.ok(beats.length >= 2, 'still speech should advance across multiple caption beats');
+  assert.ok(beats[0].text.split(/\s+/).length > 8, 'each caption beat should hold more than a few words');
+  assert.equal(
+    storyHeadline("let's go over to the Contemporary for a minute, because California"),
+    ''
+  );
+  assert.equal(storyHeadline('Contemporary Resort'), 'Contemporary Resort');
+  assert.equal(
+    sourceStoryTitle({ title: 'Contemporary Resort: luggage carts and grocery transfers', source_kind: 'article' }),
+    'Contemporary Resort'
+  );
   assert.equal(beats[0].start, 0);
   assert.equal(beats[beats.length - 1].end, 20);
   assert.ok(plan.scenes.filter((s) => s.kind === 'topic').every((s) => Array.isArray(s.captionBeats) && s.captionBeats.length >= 1));
