@@ -37,8 +37,9 @@ test('Everest sample is two locked ride shots, not a food close-up', () => {
   }
 });
 
-test('host kickoff is armed for the Everest voiced mux', () => {
-  const pending = readPending();
-  assert.equal(pending.id, 'everest-voice-mux-2026-12-13');
-  assert.equal(pending.script, 'scripts/everest-voice-mux.js');
+test('host kickoff does not start paid video jobs', () => {
+  assert.equal(readPending(), null);
+  const result = maybeStart({ FAL_KEY: 'x' });
+  assert.equal(result.started, false);
+  assert.equal(result.reason, 'stopped');
 });

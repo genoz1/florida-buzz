@@ -48,8 +48,7 @@ function mount(app) {
 }
 
 function maybeStart(env = process.env) {
-  const run = readPending();
-  if (!run) return { started: false, reason: 'no pending run' };
+  return { started: false, reason: 'stopped' };
   if (run.script !== 'scripts/everest-voice-mux.js' && !env.FAL_KEY) {
     return { started: false, reason: 'FAL_KEY missing' };
   }

@@ -126,7 +126,6 @@ app.use((req, res) => {
 app.listen(PORT, () => {
   console.log(`The Florida Buzz running on port ${PORT}`);
   checkAndResumeImageReprocessing();
-  require('./lib/listVideos/hostKickoff').maybeStart();
 });
 
 // Checks on every boot whether the image reprocessing job still has real work
