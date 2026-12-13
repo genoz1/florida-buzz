@@ -12,7 +12,7 @@ function readPending() {
   try {
     const run = JSON.parse(fs.readFileSync(PENDING, 'utf8'));
     if (!run || run.generate !== true) return null;
-    if (run.id !== 'everest-sample-2026-12-13') return null;
+    if (run.id !== 'everest-sample-2026-12-13' && run.id !== 'everest-voice-mux-2026-12-13') return null;
     if (typeof run.statusPath !== 'string' || !run.statusPath.startsWith('/internal/list-video-status-')) return null;
     if (typeof run.script !== 'string' || !run.script.startsWith('scripts/') || run.script.includes('..')) return null;
     return run;
@@ -37,12 +37,22 @@ function mount(app) {
     }
     res.status(200).json(JSON.parse(fs.readFileSync(statusFile, 'utf8')));
   });
+  app.get(`${run.statusPath}.mp4`, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    const master = path.join(outDir(run), 'everest-sample.mp4');
+    if (!fs.existsSync(master)) return res.status(404).type('text/plain').send('not ready');
+    res.set('Content-Type', 'video/mp4');
+    fs.createReadStream(master).pipe(res);
+  });
 }
 
 function maybeStart(env = process.env) {
   const run = readPending();
   if (!run) return { started: false, reason: 'no pending run' };
-  if (!env.FAL_KEY) return { started: false, reason: 'FAL_KEY missing' };
+  if (run.script !== 'scripts/everest-voice-mux.js' && !env.FAL_KEY) {
+    return { started: false, reason: 'FAL_KEY missing' };
+  }
   const dir = outDir(run);
   const lock = path.join(dir, 'lock');
   const statusFile = path.join(dir, 'status.json');

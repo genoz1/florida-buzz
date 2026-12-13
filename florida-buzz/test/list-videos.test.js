@@ -37,11 +37,8 @@ test('Everest sample is two locked ride shots, not a food close-up', () => {
   }
 });
 
-test('host kickoff is armed for the Everest sample only', () => {
+test('host kickoff is armed for the Everest voiced mux', () => {
   const pending = readPending();
-  assert.equal(pending.id, 'everest-sample-2026-12-13');
-  assert.equal(pending.script, 'scripts/everest-list-sample.js');
-  const result = maybeStart({ ...process.env, FAL_KEY: '' });
-  assert.equal(result.started, false);
-  assert.equal(result.reason, 'FAL_KEY missing');
+  assert.equal(pending.id, 'everest-voice-mux-2026-12-13');
+  assert.equal(pending.script, 'scripts/everest-voice-mux.js');
 });

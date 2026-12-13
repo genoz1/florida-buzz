@@ -1,7 +1,7 @@
 {
-  "id": "everest-sample-2026-12-13",
+  "id": "everest-voice-mux-2026-12-13",
   "generate": true,
-  "script": "scripts/everest-list-sample.js",
+  "script": "scripts/everest-voice-mux.js",
   "outDir": "/tmp/fb-everest-sample",
   "statusPath": "/internal/list-video-status-7e4c91aa12d04f6bb8c2e1f0a9d3c5e7"
 }
