@@ -14,7 +14,7 @@ function createFal({ falKey, billingKey }, fetcher = fetch) {
       body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(120000) });
     if (!response.ok) {
       let detail='';try{detail=JSON.stringify(await response.json());}catch{}
-      const error=new Error(`fal ${response.status}; inspect request in fal dashboard`);
+      const error=new Error(`fal ${response.status}${billing ? ' billing' : ''}; inspect request in fal dashboard`);
       error.refusal=/moderation|safety|content_policy|refus/i.test(detail);
       throw error;
     }

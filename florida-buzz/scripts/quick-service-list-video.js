@@ -52,7 +52,6 @@ async function main() {
 
   writeStatus({ ok: true, phase: 'quoting', generate });
   const fal = createFal({ falKey, billingKey: process.env.FAL_BILLING_KEY || falKey });
-  const balance = await fal.balance();
   let quoteTotal = 0;
   const quotes = [];
   for (const shot of shots) {
@@ -60,14 +59,29 @@ async function main() {
     quoteTotal += quote.amount;
     quotes.push({ rank: shot.rank, name: shot.name, amount: quote.amount, unit: quote.unit });
   }
-  const quoted = { ok: true, phase: generate ? 'quoted' : 'quoted-only', balance, quoteTotal, quotes, generate };
+  let balance = null;
+  let balanceError = null;
+  try {
+    balance = await fal.balance();
+  } catch (err) {
+    balanceError = err.message;
+  }
+  const quoted = {
+    ok: true,
+    phase: generate ? 'quoted' : 'quoted-only',
+    balance,
+    balanceError,
+    quoteTotal,
+    quotes,
+    generate,
+  };
   writeStatus(quoted);
   console.log(JSON.stringify(quoted, null, 2));
   if (!generate) {
     console.log('Pass --generate to spend fal credits and render the ten clips.');
     return;
   }
-  if (quoteTotal > balance) {
+  if (Number.isFinite(balance) && quoteTotal > balance) {
     writeStatus({ ok: false, phase: 'blocked', reason: 'Insufficient fal balance', balance, quoteTotal, quotes });
     throw new Error('Insufficient fal balance for the quick-service list');
   }

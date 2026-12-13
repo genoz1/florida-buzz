@@ -39,7 +39,18 @@ function maybeStart(env = process.env) {
   if (!run) return { started: false, reason: 'no pending run' };
   if (!env.FAL_KEY) return { started: false, reason: 'FAL_KEY missing' };
   fs.mkdirSync(OUT_DIR, { recursive: true });
-  if (fs.existsSync(LOCK)) return { started: false, reason: 'already running' };
+  if (fs.existsSync(LOCK)) {
+    let failed = false;
+    if (fs.existsSync(STATUS)) {
+      try {
+        failed = JSON.parse(fs.readFileSync(STATUS, 'utf8')).phase === 'failed';
+      } catch {
+        failed = false;
+      }
+    }
+    if (!failed) return { started: false, reason: 'already running' };
+    fs.unlinkSync(LOCK);
+  }
   fs.writeFileSync(LOCK, String(process.pid));
   fs.writeFileSync(STATUS, JSON.stringify({ ok: true, phase: 'starting', id: run.id }, null, 2));
   const script = path.join(__dirname, '..', '..', 'scripts', 'quick-service-list-video.js');
