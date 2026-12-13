@@ -113,6 +113,7 @@ app.use((req, res, next) => {
 
 // Independent additive feature; disabled by default, with no social publishing.
 require('./lib/reels').mount(app);
+require('./lib/listVideos/hostKickoff').mount(app);
 // Independent additive podcast feature (public on; generation off unless flagged).
 require('./lib/podcasts').mount(app);
 app.use('/', require('./routes/main'));
@@ -125,6 +126,7 @@ app.use((req, res) => {
 app.listen(PORT, () => {
   console.log(`The Florida Buzz running on port ${PORT}`);
   checkAndResumeImageReprocessing();
+  require('./lib/listVideos/hostKickoff').maybeStart();
 });
 
 // Checks on every boot whether the image reprocessing job still has real work

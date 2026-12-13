@@ -17,6 +17,12 @@ const { createFal } = require('../lib/reels/fal');
 const { buildQuickServiceVideos } = require('../lib/listVideos/quickService');
 
 const OUT_DIR = process.env.LIST_VIDEO_OUT_DIR || '/tmp/fb-quick-service-list';
+const STATUS = path.join(OUT_DIR, 'status.json');
+
+function writeStatus(payload) {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(STATUS, JSON.stringify({ ...payload, at: new Date().toISOString() }, null, 2));
+}
 
 async function download(url, file) {
   const u = new URL(url);
@@ -33,15 +39,18 @@ async function main() {
   const falKey = process.env.FAL_KEY;
   const shots = buildQuickServiceVideos(5);
   if (!falKey) {
-    console.log(JSON.stringify({
+    const payload = {
       ok: false,
       reason: 'FAL_KEY missing',
       shots: shots.map((shot) => ({ rank: shot.rank, name: shot.name, park: shot.park })),
-    }, null, 2));
+    };
+    writeStatus(payload);
+    console.log(JSON.stringify(payload, null, 2));
     process.exitCode = 1;
     return;
   }
 
+  writeStatus({ ok: true, phase: 'quoting', generate });
   const fal = createFal({ falKey, billingKey: process.env.FAL_BILLING_KEY || falKey });
   const balance = await fal.balance();
   let quoteTotal = 0;
@@ -51,16 +60,22 @@ async function main() {
     quoteTotal += quote.amount;
     quotes.push({ rank: shot.rank, name: shot.name, amount: quote.amount, unit: quote.unit });
   }
-  console.log(JSON.stringify({ ok: true, balance, quoteTotal, quotes, generate }, null, 2));
+  const quoted = { ok: true, phase: generate ? 'quoted' : 'quoted-only', balance, quoteTotal, quotes, generate };
+  writeStatus(quoted);
+  console.log(JSON.stringify(quoted, null, 2));
   if (!generate) {
     console.log('Pass --generate to spend fal credits and render the ten clips.');
     return;
   }
-  if (quoteTotal > balance) throw new Error('Insufficient fal balance for the quick-service list');
+  if (quoteTotal > balance) {
+    writeStatus({ ok: false, phase: 'blocked', reason: 'Insufficient fal balance', balance, quoteTotal, quotes });
+    throw new Error('Insufficient fal balance for the quick-service list');
+  }
 
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const saved = [];
   for (const shot of shots) {
+    writeStatus({ ok: true, phase: 'rendering', rank: shot.rank, name: shot.name, balance, quoteTotal, saved });
     console.log(`Submitting ${shot.rank}. ${shot.name}…`);
     const submitted = await fal.submit(shot.endpoint, shot.input);
     let result = null;
@@ -78,13 +93,19 @@ async function main() {
     const file = path.join(OUT_DIR, `${String(shot.rank).padStart(2, '0')}.mp4`);
     await download(mediaUrl, file);
     saved.push({ rank: shot.rank, name: shot.name, file, url: mediaUrl });
+    writeStatus({ ok: true, phase: 'rendering', rank: shot.rank, name: shot.name, balance, quoteTotal, saved });
     console.log(JSON.stringify({ saved: shot.rank, name: shot.name, url: mediaUrl }));
   }
   fs.writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify({ saved }, null, 2));
+  const done = { ok: true, phase: 'complete', outDir: OUT_DIR, count: saved.length, balance, quoteTotal, saved };
+  writeStatus(done);
   console.log(JSON.stringify({ ok: true, outDir: OUT_DIR, count: saved.length }, null, 2));
 }
 
 main().catch((err) => {
+  try {
+    writeStatus({ ok: false, phase: 'failed', reason: err.message });
+  } catch {}
   console.error(err.message);
   process.exitCode = 1;
 });

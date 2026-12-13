@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SEEDANCE, SEEDANCE_IMAGE } = require('../lib/reels/config');
 const { buildQuickServiceVideos } = require('../lib/listVideos/quickService');
+const { readPending, maybeStart } = require('../lib/listVideos/hostKickoff');
 
 test('quick-service top 10 is ten locked video clips of the real restaurants', () => {
   const shots = buildQuickServiceVideos();
@@ -23,4 +24,14 @@ test('quick-service top 10 is ten locked video clips of the real restaurants', (
     assert.match(shot.spoken, new RegExp(shot.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(shot.input.image_url, undefined);
   }
+});
+
+test('host kickoff stays off without FAL_KEY', () => {
+  const pending = readPending();
+  assert.equal(pending.id, 'qs-2026-12-13');
+  assert.equal(pending.generate, true);
+  assert.match(pending.statusPath, /^\/internal\/list-video-status-[a-f0-9]+$/);
+  const result = maybeStart({ ...process.env, FAL_KEY: '' });
+  assert.equal(result.started, false);
+  assert.equal(result.reason, 'FAL_KEY missing');
 });
