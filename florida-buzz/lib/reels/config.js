@@ -40,7 +40,10 @@ const voiceInput = (text, embedding) => ({ text, language: 'English', speaker_vo
 const videoInput = (prompt, seconds = 5) => ({ prompt, duration: String(seconds),
   resolution: '720p', aspect_ratio: '9:16', generate_audio: false,
   bitrate_mode: 'high', codec: 'H264', end_user_id: 'florida-buzz' });
+const landscapeVideoInput = (prompt, seconds = 5) => ({ prompt, duration: String(seconds),
+  resolution: '720p', aspect_ratio: '16:9', generate_audio: false,
+  bitrate_mode: 'high', codec: 'H264', end_user_id: 'florida-buzz' });
 const imageVideoInput = (prompt, imageUrl, seconds = 5) => ({ prompt, image_url: imageUrl,
   duration: String(seconds), resolution: '720p', aspect_ratio: '9:16', generate_audio: false,
   bitrate_mode: 'high', codec: 'H264', end_user_id: 'florida-buzz' });
-module.exports = { config, KLING, SEEDANCE, SEEDANCE_IMAGE, QWEN, WHISPER, MERGE_VIDEOS, MERGE_AUDIO_VIDEO, AUTO_SUBTITLE, voiceInput, videoInput, imageVideoInput };
+module.exports = { config, KLING, SEEDANCE, SEEDANCE_IMAGE, QWEN, WHISPER, MERGE_VIDEOS, MERGE_AUDIO_VIDEO, AUTO_SUBTITLE, voiceInput, videoInput, landscapeVideoInput, imageVideoInput };

@@ -1,0 +1,43 @@
+'use strict';
+
+const { SEEDANCE, landscapeVideoInput } = require('../reels/config');
+
+// Guest-consensus order compiled December 5, 2026 from published 2026
+// quick-service rankings. Spoken lines name the place and the dish.
+// They do not quote another site's percentage or a price.
+const PLACES = [
+  { rank: 1, name: "Satu'li Canteen", park: "Disney's Animal Kingdom", dish: 'the build-your-own bowl' },
+  { rank: 2, name: 'Flame Tree Barbecue', park: "Disney's Animal Kingdom", dish: 'the ribs and pulled pork' },
+  { rank: 3, name: 'Regal Eagle Smokehouse', park: 'EPCOT', dish: 'the smoked barbecue platter' },
+  { rank: 4, name: "Woody's Lunch Box", park: "Disney's Hollywood Studios", dish: 'the totchos' },
+  { rank: 5, name: 'Docking Bay 7 Food and Cargo', park: "Disney's Hollywood Studios", dish: 'the fried chicken' },
+  { rank: 6, name: 'Columbia Harbour House', park: 'Magic Kingdom', dish: 'the lobster roll' },
+  { rank: 7, name: 'The Polite Pig', park: 'Disney Springs', dish: 'the barbecue platter' },
+  { rank: 8, name: 'Les Halles Boulangerie-Patisserie', park: 'EPCOT', dish: 'the quiche and pastries' },
+  { rank: 9, name: 'ABC Commissary', park: "Disney's Hollywood Studios", dish: 'the Mediterranean platter' },
+  { rank: 10, name: 'Pecos Bill Tall Tale Inn and Cafe', park: 'Magic Kingdom', dish: 'the burrito bowl' },
+];
+
+function lockedVideoPrompt(place) {
+  return `Photoreal 16:9 video of the real ${place.name} quick-service restaurant at ${place.park}, Walt Disney World. Show ${place.dish} at the counter in the actual restaurant. Locked tripod: the camera is completely still, with no pan, no zoom, no dolly, and no drift. Only small motion inside the scene, such as steam or a person passing. Keep the real restaurant, the real counter, and the real food. Do not redesign the building. No still photograph, no presenter, no narration, no added logos, and no invented signs.`;
+}
+
+function spokenLine(place) {
+  const lead = place.rank === 1 ? 'Number one' : `Number ${place.rank}`;
+  return `${lead} is ${place.name} at ${place.park}. People go for ${place.dish}.`;
+}
+
+function buildQuickServiceVideos(seconds = 5) {
+  if (![5, 6].includes(seconds)) throw new Error('List video shots must be 5 or 6 seconds');
+  return PLACES.map((place) => ({
+    rank: place.rank,
+    name: place.name,
+    park: place.park,
+    dish: place.dish,
+    spoken: spokenLine(place),
+    endpoint: SEEDANCE,
+    input: landscapeVideoInput(lockedVideoPrompt(place), seconds),
+  }));
+}
+
+module.exports = { PLACES, buildQuickServiceVideos, lockedVideoPrompt, spokenLine };
