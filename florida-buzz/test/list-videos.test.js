@@ -6,12 +6,14 @@ const { SEEDANCE, SEEDANCE_IMAGE } = require('../lib/reels/config');
 const { buildQuickServiceVideos } = require('../lib/listVideos/quickService');
 const { readPending, maybeStart } = require('../lib/listVideos/hostKickoff');
 
-test('quick-service top 10 is ten locked video clips of the real restaurants', () => {
+test('quick-service top 10 uses locked exterior and interior restaurant shots', () => {
   const shots = buildQuickServiceVideos();
-  assert.equal(shots.length, 10);
-  assert.deepEqual(shots.map((shot) => shot.rank), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(shots.length, 20);
   assert.equal(shots[0].name, "Satu'li Canteen");
-  assert.equal(shots[9].name, 'Pecos Bill Tall Tale Inn and Cafe');
+  assert.equal(shots[0].view, 'exterior');
+  assert.equal(shots[1].view, 'interior');
+  assert.equal(shots[19].name, 'Pecos Bill Tall Tale Inn and Cafe');
+  assert.equal(shots[19].view, 'interior');
   for (const shot of shots) {
     assert.equal(shot.endpoint, SEEDANCE);
     assert.notEqual(shot.endpoint, SEEDANCE_IMAGE);
@@ -19,19 +21,19 @@ test('quick-service top 10 is ten locked video clips of the real restaurants', (
     assert.equal(shot.input.generate_audio, false);
     assert.match(shot.input.prompt, /Locked tripod/);
     assert.match(shot.input.prompt, /no pan, no zoom, no dolly/);
-    assert.match(shot.input.prompt, /No still photograph/);
+    assert.match(shot.input.prompt, /Do not fill the frame with a close-up of a dish/);
+    assert.doesNotMatch(shot.input.prompt, /Show .+ at the counter/);
     assert.match(shot.input.prompt, new RegExp(shot.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    if (shot.view === 'exterior') assert.match(shot.input.prompt, /real exterior/);
+    if (shot.view === 'interior') assert.match(shot.input.prompt, /real interior/);
     assert.match(shot.spoken, new RegExp(shot.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
     assert.equal(shot.input.image_url, undefined);
   }
 });
 
-test('host kickoff stays off without FAL_KEY', () => {
-  const pending = readPending();
-  assert.equal(pending.id, 'qs-2026-12-13');
-  assert.equal(pending.generate, true);
-  assert.match(pending.statusPath, /^\/internal\/list-video-status-[a-f0-9]+$/);
-  const result = maybeStart({ ...process.env, FAL_KEY: '' });
+test('host kickoff stays off while generate is false', () => {
+  assert.equal(readPending(), null);
+  const result = maybeStart({ ...process.env, FAL_KEY: 'x' });
   assert.equal(result.started, false);
-  assert.equal(result.reason, 'FAL_KEY missing');
+  assert.equal(result.reason, 'no pending run');
 });

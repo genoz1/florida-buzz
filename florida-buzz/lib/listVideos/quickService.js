@@ -18,8 +18,14 @@ const PLACES = [
   { rank: 10, name: 'Pecos Bill Tall Tale Inn and Cafe', park: 'Magic Kingdom', dish: 'the burrito bowl' },
 ];
 
-function lockedVideoPrompt(place) {
-  return `Photoreal 16:9 video of the real ${place.name} quick-service restaurant at ${place.park}, Walt Disney World. Show ${place.dish} at the counter in the actual restaurant. Locked tripod: the camera is completely still, with no pan, no zoom, no dolly, and no drift. Only small motion inside the scene, such as steam or a person passing. Keep the real restaurant, the real counter, and the real food. Do not redesign the building. No still photograph, no presenter, no narration, no added logos, and no invented signs.`;
+const VIEWS = ['exterior', 'interior'];
+
+function lockedVideoPrompt(place, view = 'exterior') {
+  const still = 'Locked tripod: the camera is completely still, with no pan, no zoom, no dolly, and no drift. Only small motion in the scene, such as guests walking. Do not fill the frame with a close-up of a dish. Do not redesign the building. No still photograph, no presenter, no narration, no added logos, and no invented signs.';
+  if (view === 'interior') {
+    return `Photoreal 16:9 video of the real interior of ${place.name} at ${place.park}, Walt Disney World. Wide shot of the actual dining room, queue, and service counter as a guest would see them. ${still}`;
+  }
+  return `Photoreal 16:9 video of the real exterior of ${place.name} at ${place.park}, Walt Disney World. Wide shot of the actual restaurant building, entrance, and outdoor seating. ${still}`;
 }
 
 function spokenLine(place) {
@@ -29,15 +35,16 @@ function spokenLine(place) {
 
 function buildQuickServiceVideos(seconds = 5) {
   if (![5, 6].includes(seconds)) throw new Error('List video shots must be 5 or 6 seconds');
-  return PLACES.map((place) => ({
+  return PLACES.flatMap((place) => VIEWS.map((view) => ({
     rank: place.rank,
+    view,
     name: place.name,
     park: place.park,
     dish: place.dish,
     spoken: spokenLine(place),
     endpoint: SEEDANCE,
-    input: landscapeVideoInput(lockedVideoPrompt(place), seconds),
-  }));
+    input: landscapeVideoInput(lockedVideoPrompt(place, view), seconds),
+  })));
 }
 
-module.exports = { PLACES, buildQuickServiceVideos, lockedVideoPrompt, spokenLine };
+module.exports = { PLACES, VIEWS, buildQuickServiceVideos, lockedVideoPrompt, spokenLine };
