@@ -1,5 +1,7 @@
 {
-  "id": "qs-2026-12-13",
-  "generate": false,
-  "statusPath": "/internal/list-video-status-29bc1ce958bb984e798499e534a6c5a8"
+  "id": "everest-sample-2026-12-13",
+  "generate": true,
+  "script": "scripts/everest-list-sample.js",
+  "outDir": "/tmp/fb-everest-sample",
+  "statusPath": "/internal/list-video-status-7e4c91aa12d04f6bb8c2e1f0a9d3c5e7"
 }
