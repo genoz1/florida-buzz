@@ -20,11 +20,11 @@ function createFal({ falKey, billingKey }, fetcher = fetch) {
     }
     return response.json();
   }
-  const platform = (path, query = {}) => json(`https://api.fal.ai/v1/${path}?${new URLSearchParams(query)}`, 'GET', undefined, true);
+  const platform = (path, query = {}, billing = true) => json(`https://api.fal.ai/v1/${path}?${new URLSearchParams(query)}`, 'GET', undefined, billing);
   return {
     async quote(endpoint, quantity) {
       if (!ENDPOINTS.has(endpoint)) throw new Error('Unapproved model');
-      const data = await platform('models/pricing', { endpoint_id: endpoint });
+      const data = await platform('models/pricing', { endpoint_id: endpoint }, false);
       const price = data.prices?.find(p => p.endpoint_id === endpoint);
       const seedance = endpoint === SEEDANCE || endpoint === SEEDANCE_IMAGE;
       const validUnit = seedance ? /token|second/i : endpoint === KLING ? /second/i : endpoint === QWEN ? /character|1000/i : /second|minute/i;
