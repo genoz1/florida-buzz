@@ -433,10 +433,46 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     }
   }
 
+  async function adoptExistingYoutubeUpload(episode, board, { force = false } = {}) {
+    if (force) return null;
+    if (board?.youtube_url) return { url: board.youtube_url };
+    if (typeof store.getAssetByStoragePath !== 'function') return null;
+    const existing = await store.getAssetByStoragePath(`youtube/${episode.id}`);
+    if (!existing?.public_url) return null;
+    await saveStillsBoard(store, episode, {
+      ...board,
+      status: 'video_published',
+      youtube_url: existing.public_url,
+      last_error: null,
+    });
+    console.log(
+      `[podcasts] YouTube reused existing upload for episode ${episode.id}: ${existing.public_url}`
+    );
+    return {
+      id: existing.checksum || null,
+      url: existing.public_url,
+      skipped: true,
+      reason: 'already_uploaded',
+    };
+  }
+
+  function buildingVideoIsFresh(board, now = Date.now()) {
+    if (board?.status !== 'building_video') return false;
+    const updatedMs = Date.parse(board.updated_at || '') || 0;
+    if (!updatedMs) return false;
+    const staleMs = Number(process.env.PODCASTS_YOUTUBE_BUILDING_STALE_MS || 20 * 60 * 1000);
+    return now - updatedMs < staleMs;
+  }
+
   async function buildVideo(episode, { force = false } = {}) {
     episode = await store.getEpisodeById(episode.id);
     const board = getStillsBoard(episode);
-    if (board.youtube_url) return { url: board.youtube_url };
+    if (board.youtube_url && !force) return { url: board.youtube_url };
+    const adopted = await adoptExistingYoutubeUpload(episode, board, { force });
+    if (adopted) return adopted;
+    if (!force && buildingVideoIsFresh(board)) {
+      return { skipped: true, reason: 'already_running' };
+    }
     if (!allStillsApproved(board)) {
       throw new Error('Approve every YouTube still before creating the video');
     }
@@ -497,10 +533,12 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     // must use a child worker so /healthz keeps answering during ffmpeg/Jimp.
     if (String(process.env.PODCASTS_YOUTUBE_INLINE || '').toLowerCase() === 'true') return true;
     if (String(process.env.NODE_ENV || '').toLowerCase() === 'test') return true;
+    // node --test sets this even when NODE_ENV is unset.
+    if (process.env.NODE_TEST_CONTEXT) return true;
     return false;
   }
 
-  function queueCreateVideo({ episode }) {
+  function queueCreateVideo({ episode, force = false } = {}) {
     if (queuedVideos.has(episode.id) || activeVideos.has(episode.id)) {
       return { queued: false, reason: 'already_running' };
     }
@@ -536,8 +574,10 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
         console.log(
           `[podcasts] YouTube create-from-stills worker spawned for ${episode.id} (pid ${child.pid || 'n/a'})`
         );
-        // Parent lock is only for duplicate clicks in this process; worker owns the render.
-        queuedVideos.delete(episode.id);
+        // Keep the in-process lock briefly so recovery/approve cannot spawn a second
+        // worker in the same second. Worker itself refuses force-rebuild duplicates.
+        const holdMs = Number(process.env.PODCASTS_YOUTUBE_QUEUE_HOLD_MS || 120000);
+        setTimeout(() => queuedVideos.delete(episode.id), Math.max(5000, holdMs)).unref?.();
         return { queued: true, mode: 'worker', pid: child.pid || null };
       } catch (err) {
         console.warn(
@@ -548,7 +588,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
 
     setImmediate(() => {
       Promise.resolve()
-        .then(() => createVideoFromApprovedStills(episode, { force: true }))
+        .then(() => createVideoFromApprovedStills(episode, { force: Boolean(force) }))
         .then((result) => {
           if (result?.skipped) {
             console.warn(`[podcasts] YouTube create-from-stills skipped for ${episode.id}: ${result.reason}`);

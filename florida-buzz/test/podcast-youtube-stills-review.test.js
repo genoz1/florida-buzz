@@ -425,6 +425,77 @@ test('publish and admin routes queue stills review instead of immediate video', 
   assert.match(view, /\?.*v=/);
 });
 
+test('create-from-stills reuses an existing youtube asset instead of uploading again', async () => {
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const episode = await store.createEpisode(show.id, { title: 'Reuse', slug: 'reuse-yt' });
+  await store.updateEpisode(episode.id, {
+    status: 'published',
+    outline_json: {
+      youtube_stills: {
+        status: 'approved',
+        items: [{ id: 'story-1-0', status: 'approved', public_url: 'https://example.com/still.png' }],
+      },
+    },
+  });
+  await store.createAsset({
+    kind: 'youtube',
+    storage_path: `youtube/${episode.id}`,
+    public_url: 'https://youtu.be/already-there',
+    content_type: 'video/youtube',
+    checksum: 'already-there',
+  });
+  let calls = 0;
+  const review = createYoutubeStillsReview({
+    store,
+    cfg: {},
+    videoPipeline: {
+      publishEpisode: async () => {
+        calls += 1;
+        return { url: 'https://youtu.be/should-not-upload' };
+      },
+    },
+  });
+  const result = await review.createVideoFromApprovedStills(episode);
+  assert.equal(result.url, 'https://youtu.be/already-there');
+  assert.equal(result.reason, 'already_uploaded');
+  assert.equal(calls, 0);
+  const saved = getStillsBoard(await store.getEpisodeById(episode.id));
+  assert.equal(saved.status, 'video_published');
+  assert.equal(saved.youtube_url, 'https://youtu.be/already-there');
+});
+
+test('fresh building_video boards refuse a second create (cross-process race)', async () => {
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const episode = await store.createEpisode(show.id, { title: 'Race', slug: 'race-yt' });
+  await store.updateEpisode(episode.id, {
+    status: 'published',
+    outline_json: {
+      youtube_stills: {
+        status: 'building_video',
+        updated_at: new Date().toISOString(),
+        items: [{ id: 'story-1-0', status: 'approved', public_url: 'https://example.com/still.png' }],
+      },
+    },
+  });
+  let calls = 0;
+  const review = createYoutubeStillsReview({
+    store,
+    cfg: {},
+    videoPipeline: {
+      publishEpisode: async () => {
+        calls += 1;
+        return { url: 'https://youtu.be/race' };
+      },
+    },
+  });
+  const result = await review.createVideoFromApprovedStills(episode);
+  assert.equal(result.skipped, true);
+  assert.equal(result.reason, 'already_running');
+  assert.equal(calls, 0);
+});
+
 test('duplicate create clicks run one render and reuse an upload saved before interruption', async () => {
   const store = createMemoryStore();
   const show = await store.getShow('florida-buzz-disney');

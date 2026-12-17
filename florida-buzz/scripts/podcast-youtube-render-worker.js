@@ -72,9 +72,11 @@ async function main() {
       `approved=${(board.items || []).filter((i) => i.status === 'approved').length}`
   );
 
+  // Never force-rebuild from the worker. A forced rebuild deleted the prior asset
+  // row and uploaded a second YouTube video whenever recovery/queue raced a live job.
   const result = await stillsReview.createVideoFromApprovedStills(
     { ...episode, status: 'published' },
-    { force: true }
+    { force: false }
   );
 
   if (result?.skipped) {

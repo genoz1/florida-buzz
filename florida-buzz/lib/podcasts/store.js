@@ -373,6 +373,17 @@ function createSupabaseStore(client) {
           .single()
       );
     },
+    async getAssetByStoragePath(storagePath) {
+      const rows = await checked(
+        client
+          .from('podcast_assets')
+          .select('*')
+          .eq('storage_path', storagePath)
+          .order('created_at', { ascending: false })
+          .limit(1)
+      );
+      return rows[0] || null;
+    },
     async deleteAssetByStoragePath(storagePath) {
       return checked(
         client

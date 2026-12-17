@@ -7,6 +7,8 @@
  * - youtube_stills boards stuck at "building_video" after process death mid-render
  * - youtube_stills boards left "approved" with last_error after a failed create/upload
  * - youtube_stills boards stuck at "generating" after process death mid-stills
+ * - boards missing youtube_url when podcast_assets already has youtube/<episodeId>
+ *   (adopt the URL — do not upload a second video)
  *
  * Recover those so admin can open the episode and retry (or auto-retry video create).
  */
@@ -97,6 +99,28 @@ async function recoverStuckPodcastWork(store, {
     const board = getStillsBoard(episode);
     const boardUpdatedMs = Date.parse(board.updated_at || episode.updated_at || '') || 0;
     const ageMs = boardUpdatedMs ? now.getTime() - boardUpdatedMs : null;
+
+    // Upload finished but board never got youtube_url (crash after createAsset).
+    // Adopt the existing asset instead of uploading a duplicate video.
+    if (!board.youtube_url && typeof store.getAssetByStoragePath === 'function') {
+      const existing = await store.getAssetByStoragePath(`youtube/${episode.id}`).catch(() => null);
+      if (existing?.public_url) {
+        const outline = cloneOutline(episode);
+        outline.youtube_stills = {
+          ...board,
+          status: 'video_published',
+          youtube_url: existing.public_url,
+          updated_at: now.toISOString(),
+          last_error: null,
+        };
+        await store.updateEpisode(episode.id, { outline_json: outline });
+        recovered.youtubeBoards += 1;
+        console.log(
+          `[podcasts] Recovered YouTube board for ${episode.id} from existing asset ${existing.public_url}`
+        );
+        continue;
+      }
+    }
 
     // Interrupted mid-render (process death / redeploy): reset to approved and requeue.
     if (board.status === 'building_video' && !board.youtube_url) {

@@ -304,6 +304,12 @@ function createMemoryStore() {
       state.assets = state.assets.filter((asset) => asset.storage_path !== storagePath);
       return { deleted: before - state.assets.length };
     },
+    async getAssetByStoragePath(storagePath) {
+      const matches = state.assets
+        .filter((asset) => asset.storage_path === storagePath)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      return matches[0] || null;
+    },
     async createAsset(asset) {
       const row = {
         id: id(),

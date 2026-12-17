@@ -294,6 +294,61 @@ test('recoverStuckPodcastWork clears stale running runs and generating_audio epi
   assert.equal(freshEp.status, 'script_ready');
 });
 
+test('recoverStuckPodcastWork adopts existing youtube asset instead of requeueing', async () => {
+  const { recoverStuckPodcastWork } = require('../lib/podcasts/recoverStuck');
+  const { createMemoryStore } = require('../lib/podcasts/memoryStore');
+  const { getStillsBoard } = require('../lib/podcasts/youtubeStillsReview');
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const old = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const episode = await store.createEpisode(show.id, {
+    title: 'Uploaded orphan',
+    description: 'Test',
+    slug: 'uploaded-orphan',
+    show_notes_html: '',
+  });
+  await store.updateEpisode(episode.id, {
+    status: 'published',
+    outline_json: {
+      youtube_stills: {
+        status: 'building_video',
+        updated_at: old,
+        youtube_url: null,
+        last_error: null,
+        items: [
+          {
+            id: 'story-0-0',
+            status: 'approved',
+            public_url: 'https://example.com/still.png',
+            segment_slug: 'story-0',
+            image_index: 0,
+          },
+        ],
+      },
+    },
+  });
+  await store.createAsset({
+    kind: 'youtube',
+    storage_path: `youtube/${episode.id}`,
+    public_url: 'https://youtu.be/orphan-ok',
+    content_type: 'video/youtube',
+    checksum: 'orphan-ok',
+  });
+  const requeued = [];
+  const recovered = await recoverStuckPodcastWork(store, {
+    showSlug: 'florida-buzz-disney',
+    now: new Date(),
+    recoverAudio: false,
+    youtubeBuildingStaleMs: 90 * 60 * 1000,
+    onYoutubeRecovered: (ep) => requeued.push(ep.id),
+  });
+  assert.equal(recovered.youtubeBoards, 1);
+  assert.deepEqual(requeued, []);
+  const board = getStillsBoard(await store.getEpisodeById(episode.id));
+  assert.equal(board.status, 'video_published');
+  assert.equal(board.youtube_url, 'https://youtu.be/orphan-ok');
+});
+
 test('recoverStuckPodcastWork clears stale building_video YouTube boards', async () => {
   const { recoverStuckPodcastWork } = require('../lib/podcasts/recoverStuck');
   const { createMemoryStore } = require('../lib/podcasts/memoryStore');

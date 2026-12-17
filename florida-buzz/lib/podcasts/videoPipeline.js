@@ -1210,6 +1210,17 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       throw err;
     }
     try {
+      // Long renders race recovery/queue. Re-check right before upload so we do not
+      // publish a second YouTube video when another worker already finished.
+      if (!force) {
+        const raced = await findAsset(key);
+        if (raced?.public_url) {
+          console.log(
+            `[podcasts] YouTube skipped for episode ${episodeId}: already_uploaded_after_render ${raced.public_url}`
+          );
+          return { skipped: true, reason: 'already_uploaded', url: raced.public_url, id: raced.checksum || null };
+        }
+      }
       console.log(`[podcasts] YouTube video rendered for episode ${episodeId}; uploading`);
       let sources = [];
       if (typeof store.listSources === 'function') {

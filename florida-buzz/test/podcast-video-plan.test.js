@@ -449,6 +449,8 @@ test('youtube retry regenerates stills for review; video needs approved board', 
   const admin = fs.readFileSync(path.join(__dirname, '../lib/podcasts/routerAdmin.js'), 'utf8');
   const auto = fs.readFileSync(path.join(__dirname, '../lib/podcasts/autoPublish.js'), 'utf8');
   const pipeline = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoPipeline.js'), 'utf8');
+  const worker = fs.readFileSync(path.join(__dirname, '../scripts/podcast-youtube-render-worker.js'), 'utf8');
+  const review = fs.readFileSync(path.join(__dirname, '../lib/podcasts/youtubeStillsReview.js'), 'utf8');
   assert.match(admin, /youtube-retry/);
   assert.match(admin, /youtube-stills-regenerate-queued/);
   assert.match(admin, /force:\s*true/);
@@ -457,8 +459,13 @@ test('youtube retry regenerates stills for review; video needs approved board', 
   assert.match(pipeline, /stills_review_required/);
   assert.match(pipeline, /approvedStillsBoard/);
   assert.match(pipeline, /already_uploaded.*!force|!force[\s\S]*already_uploaded/);
+  assert.match(pipeline, /already_uploaded_after_render/);
   assert.match(pipeline, /deleteAssetByStoragePath/);
   assert.match(pipeline, /YouTube force rebuild/);
+  assert.match(worker, /force:\s*false/);
+  assert.doesNotMatch(worker, /force:\s*true/);
+  assert.match(review, /createVideoFromApprovedStills\(episode,\s*\{\s*force:\s*Boolean\(force\)\s*\}\)/);
+  assert.doesNotMatch(review, /createVideoFromApprovedStills\(episode,\s*\{\s*force:\s*true\s*\}\)/);
 });
 
 test('topic planner JSON parser tolerates trailing commas and newlines in strings', () => {
