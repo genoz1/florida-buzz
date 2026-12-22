@@ -684,9 +684,13 @@ async function findPlaceReferencePhoto({
     return { ...ref, subjectKind: 'place', imageOrigin: ref.imageOrigin || 'sourced', useAsIs: Boolean(ref.useAsIs) };
   };
 
-  // Article heroes first (skip when admin directs a different place/subject).
+  // Article heroes first (skip only when admin direction names a different place).
+  // A specific product/display subject still tries the story's article photo:
+  // incidental prompt words such as "snack" used to skip that lookup, then AI
+  // generation could be moderation-blocked and the review card saved nothing.
+  // accept() / referenceMatchesSubject still drop landmark stand-ins.
   // People-panel heroes are filtered inside findArticleHeroReference.
-  if (!directionPlace && !specific) {
+  if (!directionPlace) {
     const articleRef = await findArticleHeroReference({
       label,
       episodeId,
