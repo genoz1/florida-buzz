@@ -169,6 +169,21 @@ test('findPlaceReferencePhoto returns Wikimedia candidate via injected fetch', a
 test('looksLikePeoplePrimaryText catches D23 panel / interview heroes', () => {
   assert.equal(looksLikePeoplePrimaryText('D23 Gold Theater Panels'), true);
   assert.equal(looksLikePeoplePrimaryText('Magic Kingdom entrance railroad station'), false);
+  assert.equal(looksLikePeoplePrimaryText('Disney character meet-and-greet tips for adults'), true);
+  assert.equal(looksLikePeoplePrimaryText("A Grown-Up's Guide to Meeting Disney Characters"), true);
+  assert.equal(looksLikePeoplePrimaryText("Minnie's Holiday Dine Breakfast: What to Know Before Booking"), true);
+});
+
+test('short character still titles still match the meet-and-greet article', () => {
+  assert.ok(
+    overlapScore('Meeting Disney Characters', "A Grown-Up's Guide to Meeting Disney Characters") >= 0.25
+  );
+  assert.ok(
+    overlapScore('Character Greeting Etiquette', 'disney-character-meet-and-greet-tips-for-adults') >= 0.25
+  );
+  assert.ok(
+    overlapScore('Meeting Disney Characters', 'Hurly-Burly BoardWalk Hours Starting January 2027') < 0.25
+  );
 });
 
 test('premier pass query prefers Magic Kingdom entrance wording', () => {
@@ -317,6 +332,8 @@ test('video pipeline requires verified v6 article-first stills and blocks incomp
   assert.match(source, /forceGenerateSubjectStill|mustProduce|ai_specific_subject_forced/);
   assert.match(source, /buildSpecificSubjectPrompt/);
   assert.match(source, /article_ai_as_is|useAsIs/);
+  assert.match(source, /reference_is_people/);
+  assert.match(source, /Do not save a people-primary photo/);
   assert.match(source, /PODCAST_YOUTUBE_PHOTOREAL_STYLE/);
   assert.match(source, /prepareAllTopicStills/);
   assert.match(source, /stills_incomplete/);
@@ -418,6 +435,42 @@ test('snack wording in a BoardWalk prompt still uses the matching generated arti
   assert.equal(ref.useAsIs, true);
   assert.match(ref.credit, /generated photo/);
   assert.match(ref.credit, /starting-january/);
+});
+
+test('character story does not keep a people-primary meet-and-greet article photo', async () => {
+  const slug = 'disney-character-meet-and-greet-tips-for-adults';
+  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'c'.repeat(32)}.jpg`;
+  const deps = articleLookupDeps({
+    title: "A Grown-Up's Guide to Meeting Disney Characters",
+    slug,
+    imageUrl,
+  });
+  const ref = await findPlaceReferencePhoto({
+    label: 'Meeting Disney Characters',
+    prompt: 'A quiet Magic Kingdom walkway near a character greeting location',
+    category: 'disney-world-news',
+    episodeId: 'episode-1',
+    ...deps,
+  });
+  assert.equal(ref, null);
+});
+
+test('Minnie holiday dine story does not keep the guest-and-Goofy article photo', async () => {
+  const slug = 'minnie-s-holiday-dine-breakfast-at-hollywood-studios';
+  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/src-article-${'d'.repeat(32)}.jpg`;
+  const deps = articleLookupDeps({
+    title: "Minnie's Holiday Dine Breakfast: What to Know Before Booking",
+    slug,
+    imageUrl,
+  });
+  const ref = await findPlaceReferencePhoto({
+    label: "Minnie's Holiday Dine Breakfast",
+    prompt: 'Hollywood Studios character breakfast dining room',
+    category: 'disney-world-news',
+    episodeId: 'episode-1',
+    ...deps,
+  });
+  assert.equal(ref, null);
 });
 
 test('specific gingerbread subject does not keep an unrelated BoardWalk article photo', async () => {

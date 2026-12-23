@@ -649,8 +649,9 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     const photo = await applyStillColorFix(reference.buffer);
     const verified = await reviewStillBuffer(photo, scene, reference);
     if (!verified.ok) {
-      // For the admin review board, still surface the real photo so you can approve or reject with direction.
-      if (forReview) {
+      const peopleFailure = /\b(people|person|portrait|guest|character|panel)\b/i.test(verified.correction || '');
+      // A failed review can still show a place photo. Do not save a people-primary photo.
+      if (forReview && !peopleFailure && reference.subjectKind !== 'people') {
         await saveVisual(photo, storagePath);
         console.warn(
           `[podcasts] Review candidate (unverified reference) for ${scene.label}: ${verified.correction}`
@@ -664,12 +665,35 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
           reviewWarning: verified.correction,
         };
       }
+      if (peopleFailure || reference.subjectKind === 'people') {
+        console.warn(
+          `[podcasts] Reference photo for ${scene.label} is people-primary; generating a subject still instead`
+        );
+        const specificAi = await tryGenerateSpecificSubjectStill(scene, {
+          direction: note,
+          keepRejected: true,
+          mustProduce: true,
+        });
+        if (Buffer.isBuffer(specificAi.buffer)) {
+          await saveVisual(specificAi.buffer, storagePath);
+          return {
+            ok: true,
+            buffer: specificAi.buffer,
+            storagePath,
+            source: specificAi.source,
+            reference: null,
+            reviewWarning: specificAi.reviewWarning || verified.correction,
+          };
+        }
+      }
       console.error(
         `[podcasts] STILL BLOCKED for ${scene.label}: reference photo failed verification — ${verified.correction}`
       );
       return {
         ok: false,
-        reason: 'reference_failed_verification',
+        reason: peopleFailure || reference.subjectKind === 'people'
+          ? 'reference_is_people'
+          : 'reference_failed_verification',
         label: scene.label,
         storagePath,
         correction: verified.correction,
