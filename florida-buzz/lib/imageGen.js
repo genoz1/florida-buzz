@@ -4,6 +4,7 @@ const { generateImage } = require('./openai');
 const { validateGeneratedImage, assertCompletedReview } = require('./imageValidation');
 const { buildImageBrief } = require('./articleImages');
 const { EDITORIAL_PHOTO_STYLE, applyStyleBlock } = require('./editorialPhotoStyle');
+const { describeImageApiError } = require('./imageApiErrors');
 
 const MAX_IMAGE_ATTEMPTS = 2;
 
@@ -48,8 +49,23 @@ async function generateValidatedImageResult(imagePrompt, context, {
     try {
       imageBuffer = await generate(prompt);
     } catch (err) {
-      console.error(`  [error] Image generation failed: ${err.message}`);
-      return { status: 'generation_failed', error: err.message, generationAttempts: attempt - 1, reviewAttempts: 0, prompt, correction };
+      const diagnostics = describeImageApiError(err);
+      console.error(
+        `  [error] Image generation failed: ${err.message}`
+        + ` kind=${diagnostics.kind} request_id=${diagnostics.requestId || 'none'}`
+        + ` model=${diagnostics.model || 'unknown'} stage=${diagnostics.moderationStage || 'n/a'}`
+        + ` at=${diagnostics.timestamp}`
+      );
+      return {
+        status: 'generation_failed',
+        error: err.message,
+        errorKind: diagnostics.kind,
+        diagnostics,
+        generationAttempts: attempt - 1,
+        reviewAttempts: 0,
+        prompt,
+        correction,
+      };
     }
 
     try {

@@ -6,8 +6,30 @@
  * → only then assemble and upload the YouTube video.
  */
 
+const {
+  assertLicensedStillReplacement,
+  buildSupportPack,
+  isModerationKind,
+} = require('../imageApiErrors');
+
 function stillKey(segmentSlug, imageIndex) {
   return `${String(segmentSlug || 'story')}-${Number(imageIndex) || 0}`;
+}
+
+function attachSupportPack(episodeId, item) {
+  if (!item?.support_needed && !(isModerationKind(item?.error_kind) && Number(item?.generation_diagnostics?.block_count) >= 2)) {
+    return item;
+  }
+  return {
+    ...item,
+    support_needed: true,
+    support_pack: buildSupportPack({
+      episodeId,
+      stillId: item.id,
+      label: item.label,
+      diagnostics: item.generation_diagnostics || {},
+    }),
+  };
 }
 
 function getStillsBoard(episode) {
@@ -227,7 +249,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
           const latest = await store.getEpisodeById(episode.id);
           await saveStillsBoard(store, latest, {
             status: 'generating',
-            items,
+            items: (items || []).map((item) => attachSupportPack(episode.id, item)),
             youtube_url: getStillsBoard(latest).youtube_url,
             last_error: failedCount
               ? `${failedCount} still(s) failed so far — others still generating`
@@ -237,7 +259,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       });
       ({ board } = await saveStillsBoard(store, await store.getEpisodeById(episode.id), {
         status: 'ready_for_review',
-        items: result.items,
+        items: (result.items || []).map((item) => attachSupportPack(episode.id, item)),
         youtube_url: getStillsBoard(await store.getEpisodeById(episode.id)).youtube_url,
         last_error: result.failedCount
           ? `${result.failedCount} still(s) failed generation — reject/retry those before creating the video`
@@ -395,9 +417,21 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       const boardItem = working.find((item) => item.id === stillId) || board.items.find((item) => item.id === stillId);
       const direction = directionFor(boardItem || { id: stillId });
       const fresh = await store.getEpisodeById(episode.id);
-      const regenerated = await videoPipeline.regenerateStillForReview(fresh, stillId, { direction });
+      let regenerated;
+      try {
+        regenerated = await videoPipeline.regenerateStillForReview(fresh, stillId, { direction });
+      } catch (err) {
+        regenerated = {
+          ...(boardItem || { id: stillId }),
+          status: 'failed',
+          error: err.message,
+          public_url: boardItem?.public_url || null,
+        };
+      }
+      regenerated = attachSupportPack(episode.id, regenerated);
       const latest = getStillsBoard(await store.getEpisodeById(episode.id));
-      working = latest.items.map((item) => (item.id === stillId ? regenerated : item));
+      // Only this still is replaced. Successful siblings keep their current image and status.
+      working = latest.items.map((item) => (item.id === stillId ? { ...item, ...regenerated } : item));
       if (regenerated.status === 'failed') lastError = regenerated.error || lastError;
       const midStatus = working.every((item) => item.status === 'approved')
         ? 'approved'
@@ -420,6 +454,50 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       ...finalBoard,
       status: nextStatus,
       last_error: lastError,
+    });
+  }
+
+  async function replaceStillWithLicensedImage(episode, stillId, upload = {}) {
+    if (episode?.outline_json?.youtube_stills?.youtube_url) {
+      throw new Error('Cannot replace a still after the YouTube video is published');
+    }
+    assertLicensedStillReplacement(upload);
+    if (!videoPipeline?.saveManualStill) {
+      throw new Error('Manual still replacement is unavailable');
+    }
+    const board = getStillsBoard(episode);
+    const current = board.items.find((item) => item.id === stillId);
+    if (!current) throw new Error(`Still not found: ${stillId}`);
+    const storagePath =
+      `youtube-visuals/v5/episodes/${String(episode.id)}/`
+      + `${String(current.segment_slug || stillId)}-${Number(current.image_index) || 0}-m${Date.now().toString(36)}.png`;
+    const saved = await videoPipeline.saveManualStill(upload.file.buffer, storagePath);
+    const credit = String(upload.credit || '').trim();
+    const license = String(upload.license || '').trim();
+    const sourceUrl = String(upload.sourceUrl || '').trim();
+    const items = board.items.map((item) => {
+      if (item.id !== stillId) return item;
+      return {
+        ...item,
+        status: 'ready',
+        public_url: saved.publicUrl,
+        storage_path: saved.storagePath,
+        source: 'manual_licensed_upload',
+        error: null,
+        error_kind: null,
+        support_needed: false,
+        rejection_note: String(upload.subjectNote || '').trim().slice(0, 800),
+        reference_credit: `${credit}; ${license}; ${sourceUrl}`,
+        manual_license: license,
+        manual_source_url: sourceUrl,
+      };
+    });
+    const nextStatus = items.every((item) => item.status === 'approved') ? 'approved' : 'ready_for_review';
+    return saveStillsBoard(store, episode, {
+      ...board,
+      status: nextStatus,
+      items,
+      last_error: null,
     });
   }
 
@@ -624,6 +702,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     approveAllStills,
     rejectStill,
     rejectStillsBulk,
+    replaceStillWithLicensedImage,
     createVideoFromApprovedStills,
     queueCreateVideo,
   };

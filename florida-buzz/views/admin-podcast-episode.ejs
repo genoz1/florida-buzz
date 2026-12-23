@@ -386,6 +386,20 @@
             <% if (item.error) { %>
               <p class="error" style="margin:8px 0 0;font-size:13px"><%= item.error %></p>
             <% } %>
+            <% if (item.error_kind) { %>
+              <p style="margin:8px 0 0;font-size:12px;color:#5a6a70">
+                Failure: <code><%= item.error_kind %></code>
+                <% if (item.moderation_stage) { %> · stage <%= item.moderation_stage %><% } %>
+                <% if (item.openai_request_id) { %> · request <%= item.openai_request_id %><% } %>
+                <% if (item.openai_model) { %> · <%= item.openai_model %><% } %>
+                <% if (item.error_at) { %> · <%= item.error_at %><% } %>
+              </p>
+            <% } %>
+            <% if (item.support_needed && item.support_pack) { %>
+              <label style="display:block;margin-top:8px;font-size:12px">OpenAI Support details
+                <textarea readonly rows="8" style="width:100%;font-size:12px"><%= item.support_pack %></textarea>
+              </label>
+            <% } %>
             <% if (item.rejection_note) { %>
               <p style="margin:8px 0 0;font-size:13px"><strong>Direction:</strong> <%= item.rejection_note %></p>
             <% } %>
@@ -406,6 +420,29 @@
                   <textarea name="note" rows="2" placeholder="Describe the exact subject, e.g. gingerbread giraffe display at the resort — leave blank to use the story title"></textarea>
                 </label>
                 <button class="btn btn-secondary" type="submit">Reject &amp; regenerate</button>
+              </form>
+              <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/<%= encodeURIComponent(item.id) %>/replace" enctype="multipart/form-data" style="margin-top:8px">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <label style="font-size:13px">Replace with a licensed image
+                  <input type="file" name="still_image" accept="image/jpeg,image/png,image/webp" required>
+                </label>
+                <label style="font-size:13px">License
+                  <input type="text" name="license" required placeholder="CC BY 4.0, CC0, or public domain">
+                </label>
+                <label style="font-size:13px">Credit
+                  <input type="text" name="credit" required placeholder="Photographer name">
+                </label>
+                <label style="font-size:13px">Source URL
+                  <input type="url" name="source_url" required placeholder="https://commons.wikimedia.org/...">
+                </label>
+                <label style="font-size:13px">How this image matches the story
+                  <textarea name="subject_note" rows="2" required placeholder="This photo shows the actual subject of the story"></textarea>
+                </label>
+                <label style="font-size:13px">
+                  <input type="checkbox" name="rights_confirmed" value="1" required>
+                  I have the right to use this licensed image for this still
+                </label>
+                <button class="btn btn-secondary" type="submit">Replace still</button>
               </form>
               <% } %>
             </div>

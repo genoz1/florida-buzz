@@ -7,6 +7,16 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const { generateValidatedImageResult } = require('../imageGen');
+const {
+  IMAGE_ERROR_KINDS,
+  classifyImageApiFailure,
+  describeImageApiError,
+  diagnosticFieldsFrom,
+  formatStillError,
+  shouldReuseExistingStill,
+  shouldStopAutomaticStillGeneration,
+  stillFailureReason,
+} = require('../imageApiErrors');
 const { probeMp3DurationSec } = require('./audioPipeline');
 const { buildScenePlan, parseMarkedSegments, sourceStoryTitle, storyHeadline } = require('./videoPlan');
 const {
@@ -282,6 +292,15 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     return publicUrl;
   }
 
+  async function saveManualStill(buffer, storagePath) {
+    if (!Buffer.isBuffer(buffer) || !buffer.length) {
+      throw new Error('Replacement image is empty');
+    }
+    const photo = await applyStillColorFix(buffer);
+    const publicUrl = await saveVisual(photo, storagePath);
+    return { buffer: photo, publicUrl, storagePath };
+  }
+
   async function applyStillColorFix(buffer) {
     const { Jimp } = require('jimp');
     const { coolYellowCast } = require('../coolYellowCast');
@@ -359,7 +378,19 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     if (result.status === 'accepted' && captured) {
       return { buffer: await applyStillColorFix(captured), source: 'ai_from_reference' };
     }
-    return { rejected: true, correction: result.correction || result.error || result.status };
+    const classified = result.diagnostics || classifyImageApiFailure({
+      message: result.error || result.correction || result.status,
+      kind: result.status === 'rejected' ? IMAGE_ERROR_KINDS.IMAGE_RELEVANCE : undefined,
+    });
+    if (result.status === 'rejected' && !result.diagnostics) {
+      classified.kind = IMAGE_ERROR_KINDS.IMAGE_RELEVANCE;
+    }
+    return {
+      rejected: true,
+      correction: result.correction || result.error || result.status,
+      errorKind: classified.kind,
+      diagnostics: classified,
+    };
   }
 
   /**
@@ -456,7 +487,14 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         }
       );
     } catch (err) {
-      result = { status: 'generation_failed', error: err.message, correction: err.message };
+      const diagnostics = describeImageApiError(err);
+      result = {
+        status: 'generation_failed',
+        error: err.message,
+        correction: err.message,
+        errorKind: diagnostics.kind,
+        diagnostics,
+      };
     }
     if (result.status === 'accepted' && captured) {
       return { buffer: await applyStillColorFix(captured), source: 'ai_specific_subject' };
@@ -466,22 +504,59 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         buffer: await applyStillColorFix(captured),
         source: 'ai_specific_subject_unverified',
         reviewWarning: result.correction || result.error || result.status,
+        errorKind: IMAGE_ERROR_KINDS.IMAGE_RELEVANCE,
       };
     }
-    if (mustProduce) {
+    const classified = result.diagnostics || classifyImageApiFailure({
+      message: result.error || result.correction || result.status,
+      kind: result.status === 'rejected' ? IMAGE_ERROR_KINDS.IMAGE_RELEVANCE : undefined,
+    });
+    if (result.status === 'rejected' && !result.diagnostics) {
+      classified.kind = IMAGE_ERROR_KINDS.IMAGE_RELEVANCE;
+    }
+    // A moderation block is not retried with another automatic generation.
+    if (mustProduce && !shouldStopAutomaticStillGeneration(classified)) {
       try {
         return await forceGenerateSubjectStill(scene, {
           direction,
           priorCorrection: result.correction || result.error || '',
         });
       } catch (err) {
+        const forceDiagnostics = describeImageApiError(err);
         return {
           rejected: true,
           correction: `${result.correction || result.error || result.status || 'rejected'}; force: ${err.message}`,
+          errorKind: forceDiagnostics.kind,
+          diagnostics: forceDiagnostics,
         };
       }
     }
-    return { rejected: true, correction: result.correction || result.error || result.status };
+    return {
+      rejected: true,
+      correction: result.correction || result.error || result.status,
+      errorKind: classified.kind,
+      diagnostics: classified,
+    };
+  }
+
+  function failedStillResult(scene, storagePath, specificAi, fallbackReason) {
+    const classified = specificAi?.diagnostics || classifyImageApiFailure({
+      message: specificAi?.correction || fallbackReason,
+      kind: specificAi?.errorKind,
+    });
+    if (specificAi?.errorKind) classified.kind = specificAi.errorKind;
+    const reason = classified.kind && classified.kind !== IMAGE_ERROR_KINDS.GENERATION_FAILED
+      ? stillFailureReason(classified)
+      : fallbackReason;
+    return {
+      ok: false,
+      reason,
+      label: scene.label,
+      storagePath,
+      correction: formatStillError(classified, specificAi?.correction || fallbackReason),
+      errorKind: classified.kind,
+      diagnostics: classified,
+    };
   }
 
   /**
@@ -563,14 +638,11 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
           reviewWarning: specificAi.reviewWarning || null,
         };
       }
-      console.error(`[podcasts] STILL BLOCKED for ${scene.label}: no matching subject image`);
-      return {
-        ok: false,
-        reason: 'no_matching_subject_image',
-        label: scene.label,
-        storagePath,
-        correction: specificAi.correction || null,
-      };
+      console.error(
+        `[podcasts] STILL BLOCKED for ${scene.label}: ${specificAi.errorKind || 'no matching subject image'}`
+        + (specificAi.diagnostics?.requestId ? ` request_id=${specificAi.diagnostics.requestId}` : '')
+      );
+      return failedStillResult(scene, storagePath, specificAi, 'no_matching_subject_image');
     }
     if (reference.subjectKind === 'people') {
       console.warn(`[podcasts] People-primary reference for ${scene.label}; generating subject AI still instead`);
@@ -591,7 +663,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         };
       }
       console.error(`[podcasts] STILL BLOCKED for ${scene.label}: reference is people-primary`);
-      return { ok: false, reason: 'reference_is_people', label: scene.label, storagePath };
+      return failedStillResult(scene, storagePath, specificAi, 'reference_is_people');
     }
     console.log(
       `[podcasts] Place reference for ${scene.label}: ${reference.source}`
@@ -619,6 +691,27 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       return { ok: true, buffer: ai.buffer, storagePath, source: ai.source, reference };
     }
 
+    // Restyle moderation is a stop, not a cue to generate again or swap in a park photo.
+    if (shouldStopAutomaticStillGeneration(ai.diagnostics || ai.errorKind)) {
+      const photo = await applyStillColorFix(reference.buffer);
+      const verified = await reviewStillBuffer(photo, scene, reference);
+      if (verified.ok || forReview) {
+        await saveVisual(photo, storagePath);
+        console.warn(
+          `[podcasts] Restyle blocked by moderation for ${scene.label}; using the matching subject photo for review`
+        );
+        return {
+          ok: true,
+          buffer: photo,
+          storagePath,
+          source: verified.ok ? 'reference_photo' : 'reference_photo_unverified',
+          reference,
+          reviewWarning: verified.ok ? null : (verified.correction || ai.correction),
+        };
+      }
+      return failedStillResult(scene, storagePath, ai, 'reference_failed_verification');
+    }
+
     // AI restyle rejected — prefer a subject-specific AI still over a wrong landmark.
     // Always mustProduce so regenerate never leaves an empty failed card.
     const specific = extractSpecificSubject(note, scene.label, scene.prompt, scene.category);
@@ -640,6 +733,14 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
         reference: null,
         reviewWarning: specificAi.reviewWarning || null,
       };
+    }
+
+    // A matching subject photo already in hand may still be reviewed. Do not search a default park photo.
+    if (shouldStopAutomaticStillGeneration(specificAi.diagnostics || specificAi.errorKind)) {
+      console.warn(
+        `[podcasts] Specific still blocked by moderation for ${scene.label}; verifying the matching subject photo`
+        + (specificAi.diagnostics?.requestId ? ` request_id=${specificAi.diagnostics.requestId}` : '')
+      );
     }
 
     // Fallback: real place photo itself (after color fix + review) — only when it matched the subject.
@@ -719,6 +820,15 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       rejection_note: result.rejection_note || '',
       error: result.error || null,
       reference_credit: result.reference?.credit || result.reference_credit || null,
+      error_kind: result.error_kind || result.errorKind || null,
+      openai_request_id: result.openai_request_id || result.diagnostics?.requestId || null,
+      openai_model: result.openai_model || result.diagnostics?.model || null,
+      moderation_stage: result.moderation_stage || result.diagnostics?.moderationStage || null,
+      openai_categories: result.openai_categories || result.diagnostics?.categories || null,
+      error_at: result.error_at || result.diagnostics?.timestamp || null,
+      generation_diagnostics: result.generation_diagnostics || result.diagnostics || null,
+      support_needed: Boolean(result.support_needed),
+      support_pack: result.support_pack || null,
     };
   }
 
@@ -773,14 +883,16 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     for (const scene of topicScenes) {
       const id = stillKey(scene.segmentSlug, scene.imageIndex);
       const previous = prior.get(id);
-      if (!force && previous?.status === 'approved' && previous.public_url) {
+      if (shouldReuseExistingStill(previous, { force })) {
+        if (previous.status === 'failed') failedCount += 1;
         items.push({
           ...stillItemFromScene(scene, previous),
-          status: 'approved',
-          public_url: previous.public_url,
+          status: previous.status,
+          public_url: previous.public_url || null,
           storage_path: previous.storage_path || previous.storagePath || null,
-          source: previous.source || 'approved',
+          source: previous.source || previous.status,
           rejection_note: previous.rejection_note || '',
+          error: previous.error || null,
         });
         continue;
       }
@@ -791,12 +903,17 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       });
       if (!result.ok) {
         failedCount += 1;
+        const diagnostics = diagnosticFieldsFrom(result.diagnostics || classifyImageApiFailure({
+          message: result.correction || result.reason,
+          kind: result.errorKind,
+        }), previous || {});
         items.push(
           stillItemFromScene(scene, {
             status: 'failed',
             storagePath: result.storagePath,
             error: `${result.reason}${result.correction ? `: ${result.correction}` : ''}`,
             rejection_note: previous?.rejection_note || '',
+            ...diagnostics,
           })
         );
         // Persist partial progress so the dashboard fills in while later stories generate.
@@ -859,11 +976,17 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
       storagePath,
     });
     if (!result.ok) {
+      const previous = (episode.outline_json?.youtube_stills?.items || []).find((item) => item.id === stillId) || {};
+      const diagnostics = diagnosticFieldsFrom(result.diagnostics || classifyImageApiFailure({
+        message: result.correction || result.reason,
+        kind: result.errorKind,
+      }), previous);
       return stillItemFromScene(scene, {
         status: 'failed',
         storagePath: result.storagePath,
         error: `${result.reason}${result.correction ? `: ${result.correction}` : ''}`,
         rejection_note: note,
+        ...diagnostics,
       });
     }
     const asset = await findAsset(result.storagePath);
@@ -1296,6 +1419,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     buildVerifiedTopicStill,
     prepareStillsBoard,
     regenerateStillForReview,
+    saveManualStill,
     buildScenePlanForEpisode,
     updatePublishedDescription,
   };
