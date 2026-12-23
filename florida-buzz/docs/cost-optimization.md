@@ -25,6 +25,8 @@ Then:
 | Web service | `apps-s-1vcpu-2gb` ($25) | HTTP + light social/newsletter crons (`FB_PROCESS_ROLE=web`) | $25 |
 | Scheduled dispatcher job | `apps-s-2vcpu-4gb` ($50 equivalent, billed only while running) | `node scripts/job-dispatcher.js` every 15 minutes | usage |
 
+Dispatcher claims use `scheduled_job_runs.job_key` so two overlapping runners cannot publish the same slot. Missed slots stay recoverable for 26 hours, oldest first, capped per tick.
+
 Jobs on App Platform are billed per second while running. A 4 GB job running about 80–120 hours/month is roughly $5–$8. Target total: about $30–$40, inside the $34–$60 band if job runtime stays in that range. YouTube renders that regularly exceed 4 GB need `apps-d-2vcpu-8gb` for the job only.
 
 Do not switch `FB_PROCESS_ROLE=web` until the dispatcher job exists. Default remains `all`.

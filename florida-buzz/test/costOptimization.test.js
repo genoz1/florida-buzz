@@ -46,8 +46,6 @@ test('dispatcher marks morning article slot due inside the catch-up window', () 
   // 6:10am Eastern on 22 Dec 2026 = 11:10 UTC
   const jobs = dueJobs(new Date('2026-12-22T11:10:00.000Z'), env);
   assert.equal(jobs.some((job) => job.name === 'article-automation' && job.slotHour === 6), true);
-  assert.equal(due(6, 10, 6, 0, 50), true);
-  assert.equal(due(8, 0, 6, 0, 50), false);
   const key = slotLedgerKey({ name: 'article-automation', slotHour: 6, slotMinute: 0 }, new Date('2026-12-22T11:10:00.000Z'));
   assert.equal(key, 'article-automation:2026-12-22T06:00');
 });

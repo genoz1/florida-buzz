@@ -3,8 +3,8 @@
 
 /**
  * Serial heavy-job dispatcher for a DigitalOcean scheduled job (every 15 minutes).
- * Runs due heavy work one at a time, records each slot in post_log, and recovers
- * YouTube boards. Safe to re-run: completed slots are skipped.
+ * Claims each slot atomically, recovers missed slots inside a bounded lookback,
+ * and treats signal termination as failure.
  *
  *   node scripts/job-dispatcher.js
  *   DRY_RUN=true node scripts/job-dispatcher.js
@@ -16,12 +16,15 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { getScheduleFlags } = require('../lib/scheduleConfig');
 const { DINING_PARKS } = require('../lib/jobCatalog');
-const { hasCompletedSlot, markSlot } = require('../lib/jobLedger');
+const { createSupabaseJobStore, claimSlot, finishSlot } = require('../lib/jobLedger');
+const { waitForChild } = require('../lib/childExit');
 const { logSnapshot, startResourceMonitor } = require('../lib/resourceMonitor');
 const { getStillsBoard, allStillsApproved } = require('../lib/podcasts/youtubeStillsReview');
 
 const DRY_RUN = String(process.env.DRY_RUN || '').toLowerCase() === 'true';
 const TZ = 'America/New_York';
+const LOOKBACK_HOURS = Math.max(1, Number(process.env.FB_DISPATCH_LOOKBACK_HOURS || 26));
+const MAX_JOBS_PER_TICK = Math.max(1, Number(process.env.FB_DISPATCH_MAX_JOBS || 4));
 
 function easternParts(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -54,7 +57,6 @@ function easternDateStamp(now = new Date()) {
   }).format(now);
 }
 
-/** Slot is due if it has started and is still inside the catch-up window. */
 function due(hour, minute, slotHour, slotMinute, windowMin = 50) {
   const now = hour * 60 + minute;
   const slot = slotHour * 60 + slotMinute;
@@ -63,80 +65,106 @@ function due(hour, minute, slotHour, slotMinute, windowMin = 50) {
 
 function slotLedgerKey(job, now = new Date()) {
   const name = job.park ? `${job.name}:${job.park}` : job.name;
+  const date = job.dateStamp || easternDateStamp(now);
   const hh = String(job.slotHour).padStart(2, '0');
   const mm = String(Math.max(0, job.slotMinute)).padStart(2, '0');
-  return `${name}:${easternDateStamp(now)}T${hh}:${mm}`;
+  return `${name}:${date}T${hh}:${mm}`;
 }
 
-function dueJobs(now = new Date(), env = process.env) {
+function slotInstantMs(dateStamp, slotHour, slotMinute) {
+  const hh = String(slotHour).padStart(2, '0');
+  const mm = String(slotMinute).padStart(2, '0');
+  for (const offset of ['-05:00', '-04:00']) {
+    const ts = Date.parse(`${dateStamp}T${hh}:${mm}:00${offset}`);
+    const parts = easternParts(new Date(ts));
+    const stamp = `${parts.year}-${parts.month}-${String(parts.day).padStart(2, '0')}`;
+    if (stamp === dateStamp && parts.hour === slotHour && parts.minute === slotMinute) return ts;
+  }
+  throw new Error(`Could not resolve Eastern slot ${dateStamp} ${slotHour}:${slotMinute}`);
+}
+
+function lookbackDateStamps(now, lookbackHours) {
+  const stamps = new Set();
+  const start = now.getTime() - lookbackHours * 60 * 60 * 1000;
+  for (let ts = start; ts <= now.getTime(); ts += 6 * 60 * 60 * 1000) {
+    stamps.add(easternDateStamp(new Date(ts)));
+  }
+  stamps.add(easternDateStamp(now));
+  return [...stamps];
+}
+
+function slotsForDate(dateStamp, env) {
   const flags = getScheduleFlags(env);
-  const clock = easternParts(now);
+  const day = Number(dateStamp.slice(8, 10));
   const jobs = [];
-  const quarter = clock.minute - (clock.minute % 15);
+  const add = (job) => jobs.push({ ...job, dateStamp });
 
   if (flags.articleAutomation) {
-    for (const hour of [6, 11, 15, 19]) {
-      if (due(clock.hour, clock.minute, hour, 0)) {
-        jobs.push({ name: 'article-automation', slotHour: hour, slotMinute: 0 });
-      }
-    }
+    for (const hour of [6, 11, 15, 19]) add({ name: 'article-automation', slotHour: hour, slotMinute: 0 });
   }
   if (flags.evergreenGuides) {
-    for (const hour of [7, 12, 17, 22]) {
-      if (due(clock.hour, clock.minute, hour, 45)) {
-        jobs.push({ name: 'evergreen-guides', slotHour: hour, slotMinute: 45 });
-      }
-    }
+    for (const hour of [7, 12, 17, 22]) add({ name: 'evergreen-guides', slotHour: hour, slotMinute: 45 });
   }
   if (flags.imageRepair) {
-    for (const hour of [2, 6, 10, 14, 18, 22]) {
-      if (due(clock.hour, clock.minute, hour, 30)) {
-        jobs.push({ name: 'image-repair', slotHour: hour, slotMinute: 30 });
-      }
-    }
+    for (const hour of [2, 6, 10, 14, 18, 22]) add({ name: 'image-repair', slotHour: hour, slotMinute: 30 });
   }
-  if (flags.diningDirectoryResearch && clock.day === 1 && due(clock.hour, clock.minute, 5, 0, 90)) {
-    for (const park of DINING_PARKS) {
-      jobs.push({ name: 'dining-directory', park, slotHour: 5, slotMinute: 0 });
-    }
-  }
-  if (env.PODCASTS_ENABLED !== 'false' && env.PODCASTS_WEEKLY_CRON_ENABLED !== 'false') {
-    jobs.push({ name: 'podcast-weekly', slotHour: clock.hour, slotMinute: quarter });
+  if (flags.diningDirectoryResearch && day === 1) {
+    for (const park of DINING_PARKS) add({ name: 'dining-directory', park, slotHour: 5, slotMinute: 0 });
   }
   if (flags.facebookParkReel) {
-    if (due(clock.hour, clock.minute, 10, 30)) {
-      jobs.push({ name: 'park-reel-tip', slotHour: 10, slotMinute: 30 });
-    }
-    if (due(clock.hour, clock.minute, 19, 0)) {
-      jobs.push({ name: 'park-reel-news', slotHour: 19, slotMinute: 0 });
-    }
+    add({ name: 'park-reel-tip', slotHour: 10, slotMinute: 30 });
+    add({ name: 'park-reel-news', slotHour: 19, slotMinute: 0 });
     if (env.FB_PARK_REEL_PUBLISH === 'true') {
-      if (due(clock.hour, clock.minute, 14, 0)) {
-        jobs.push({ name: 'park-reel-catchup-am', run: 'park-reel-tip', slotHour: 14, slotMinute: 0 });
-      }
-      if (due(clock.hour, clock.minute, 20, 0)) {
-        jobs.push({ name: 'park-reel-catchup-pm', run: 'park-reel-news', slotHour: 20, slotMinute: 0 });
-      }
+      add({ name: 'park-reel-catchup-am', run: 'park-reel-tip', slotHour: 14, slotMinute: 0 });
+      add({ name: 'park-reel-catchup-pm', run: 'park-reel-news', slotHour: 20, slotMinute: 0 });
     }
-  }
-  if (env.PODCASTS_YOUTUBE_ENABLED === 'true') {
-    jobs.push({ name: 'youtube-recover', slotHour: clock.hour, slotMinute: quarter });
   }
   return jobs;
 }
 
-function runNamed(job) {
+function dueJobs(now = new Date(), env = process.env, lookbackHours = LOOKBACK_HOURS) {
+  const clock = easternParts(now);
+  const quarter = clock.minute - (clock.minute % 15);
+  const startMs = now.getTime() - lookbackHours * 60 * 60 * 1000;
+  const jobs = [];
+
+  for (const dateStamp of lookbackDateStamps(now, lookbackHours)) {
+    for (const job of slotsForDate(dateStamp, env)) {
+      const slotMs = slotInstantMs(dateStamp, job.slotHour, job.slotMinute);
+      if (slotMs <= now.getTime() && slotMs >= startMs) jobs.push(job);
+    }
+  }
+
+  if (env.PODCASTS_ENABLED !== 'false' && env.PODCASTS_WEEKLY_CRON_ENABLED !== 'false') {
+    jobs.push({
+      name: 'podcast-weekly',
+      slotHour: clock.hour,
+      slotMinute: quarter,
+      dateStamp: easternDateStamp(now),
+    });
+  }
+  if (env.PODCASTS_YOUTUBE_ENABLED === 'true') {
+    jobs.push({
+      name: 'youtube-recover',
+      slotHour: clock.hour,
+      slotMinute: quarter,
+      dateStamp: easternDateStamp(now),
+    });
+  }
+
+  jobs.sort((a, b) => slotInstantMs(a.dateStamp, a.slotHour, a.slotMinute) - slotInstantMs(b.dateStamp, b.slotHour, b.slotMinute));
+  return jobs;
+}
+
+function runNamed(job, spawnImpl = spawn) {
   const args = ['scripts/run-job.js', job.run || job.name];
   if (job.park) args.push('--park', job.park);
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, args, {
-      cwd: path.join(__dirname, '..'),
-      env: { ...process.env, FB_PROCESS_ROLE: 'jobs' },
-      stdio: 'inherit',
-    });
-    child.on('exit', (code) => resolve(code || 0));
-    child.on('error', () => resolve(1));
+  const child = spawnImpl(process.execPath, args, {
+    cwd: path.join(__dirname, '..'),
+    env: { ...process.env, FB_PROCESS_ROLE: 'jobs' },
+    stdio: 'inherit',
   });
+  return waitForChild(child);
 }
 
 async function approvedYoutubeBoardsWaiting(env = process.env) {
@@ -167,62 +195,84 @@ async function approvedYoutubeBoardsWaiting(env = process.env) {
   }
 }
 
-async function main() {
-  startResourceMonitor({ label: 'dispatcher', intervalMs: 60000 });
-  const now = new Date();
-  const jobs = dueJobs(now);
-  console.log(`[dispatcher] due=${jobs.map((job) => (job.park ? `${job.name}:${job.park}` : job.name)).join(',') || '(none)'}`);
+async function runYoutubeWorker(episodeId, spawnImpl = spawn) {
+  const child = spawnImpl(process.execPath, ['scripts/podcast-youtube-render-worker.js', episodeId], {
+    cwd: path.join(__dirname, '..'),
+    env: {
+      ...process.env,
+      FB_PROCESS_ROLE: 'jobs',
+      FFMPEG_THREADS: process.env.FFMPEG_THREADS || '1',
+    },
+    stdio: 'inherit',
+  });
+  return waitForChild(child);
+}
 
-  let client = null;
-  try {
-    client = require('../lib/supabase').supabase;
-  } catch {
-    client = null;
-  }
+async function dispatchDueJobs({
+  now = new Date(),
+  env = process.env,
+  store,
+  runJob = runNamed,
+  dryRun = DRY_RUN,
+  maxJobs = MAX_JOBS_PER_TICK,
+  logger = console,
+} = {}) {
+  if (!store) throw new Error('Dispatcher requires an atomic job ledger');
+  const jobs = dueJobs(now, env);
+  logger.log(`[dispatcher] recoverable=${jobs.map((job) => slotLedgerKey(job, now)).join(',') || '(none)'}`);
+  const summary = { ran: 0, skipped: 0, failed: 0, deferred: 0 };
 
   for (const job of jobs) {
-    const keyForSlot = slotLedgerKey(job, now);
-    if (client) {
-      try {
-        if (await hasCompletedSlot(client, keyForSlot)) {
-          console.log(`[dispatcher] skip completed ${keyForSlot}`);
-          continue;
-        }
-      } catch (err) {
-        console.warn(`[dispatcher] ledger read failed: ${err.message}`);
-      }
-    }
-    if (DRY_RUN) {
-      console.log(`[dispatcher] dry-run ${keyForSlot}`);
+    if (summary.ran >= maxJobs) {
+      summary.deferred += 1;
       continue;
     }
-    logSnapshot(console, { event: 'dispatch', job: job.name });
-    const code = await runNamed(job);
-    if (client) {
-      await markSlot(client, keyForSlot, code === 0 ? 'success' : 'error').catch((err) => {
-        console.warn(`[dispatcher] ledger write failed: ${err.message}`);
-      });
+    const key = slotLedgerKey(job, now);
+    const claim = await claimSlot(store, key, { now });
+    if (!claim.claimed) {
+      summary.skipped += 1;
+      logger.log(`[dispatcher] skip ${key}: ${claim.reason}`);
+      continue;
+    }
+    if (dryRun) {
+      await finishSlot(store, key, claim.owner, 'success');
+      logger.log(`[dispatcher] dry-run ${key}`);
+      summary.ran += 1;
+      continue;
+    }
+    logSnapshot(logger, { event: 'dispatch', job: job.name });
+    const result = await runJob(job);
+    const ok = result?.ok === true;
+    await finishSlot(store, key, claim.owner, ok ? 'success' : 'error');
+    if (ok) summary.ran += 1;
+    else {
+      summary.failed += 1;
+      logger.error(`[dispatcher] ${key} failed code=${result?.code} signal=${result?.signal || ''}`);
     }
   }
+  return summary;
+}
+
+async function main() {
+  startResourceMonitor({ label: 'dispatcher', intervalMs: 60000 });
+  const client = require('../lib/supabase').supabase;
+  if (!client) throw new Error('Dispatcher requires Supabase to claim scheduled jobs');
+  const store = createSupabaseJobStore(client);
+  const summary = await dispatchDueJobs({ store });
 
   const waiting = await approvedYoutubeBoardsWaiting();
   for (const episode of waiting) {
     console.log(`[dispatcher] YouTube create pending for episode ${episode.id}`);
     if (DRY_RUN) continue;
-    await new Promise((resolve) => {
-      const child = spawn(process.execPath, ['scripts/podcast-youtube-render-worker.js', episode.id], {
-        cwd: path.join(__dirname, '..'),
-        env: {
-          ...process.env,
-          FB_PROCESS_ROLE: 'jobs',
-          FFMPEG_THREADS: process.env.FFMPEG_THREADS || '1',
-        },
-        stdio: 'inherit',
-      });
-      child.on('exit', () => resolve());
-      child.on('error', () => resolve());
-    });
+    const result = await runYoutubeWorker(episode.id);
+    if (!result.ok) {
+      summary.failed += 1;
+      console.error(`[dispatcher] YouTube worker failed for ${episode.id}: code=${result.code} signal=${result.signal || ''}`);
+    }
   }
+
+  console.log(`[dispatcher] summary ${JSON.stringify(summary)}`);
+  if (summary.failed > 0) process.exitCode = 1;
 }
 
 if (require.main === module) {
@@ -232,4 +282,12 @@ if (require.main === module) {
   });
 }
 
-module.exports = { dueJobs, easternParts, due, slotLedgerKey };
+module.exports = {
+  dueJobs,
+  easternParts,
+  due,
+  slotLedgerKey,
+  dispatchDueJobs,
+  runNamed,
+  runYoutubeWorker,
+};
