@@ -173,8 +173,12 @@ test('validated generation stops after one moderation rejection and keeps diagno
 
 test('successful stills are reused while a sibling moderation failure stays isolated', () => {
   assert.equal(
-    shouldReuseExistingStill({ status: 'ready', public_url: 'https://example.com/ok.png' }),
+    shouldReuseExistingStill({ status: 'ready', public_url: 'https://example.com/ok.png', source: 'ai_specific_subject' }),
     true
+  );
+  assert.equal(
+    shouldReuseExistingStill({ status: 'ready', public_url: 'https://example.com/guest.png', source: 'reference_photo_unverified' }),
+    false
   );
   assert.equal(
     shouldReuseExistingStill({ status: 'approved', public_url: 'https://example.com/ok.png' }),
@@ -372,13 +376,16 @@ test('support pack includes request ids for repeated harmless blocks', () => {
   assert.match(pack, /Prompts were not rewritten/);
 });
 
-test('original specific-subject prompt builder is unchanged', () => {
+test('specific-subject prompt stays photoreal and story-locked', () => {
   const prompt = buildSpecificSubjectPrompt({
     label: "Minnie's Holiday Dine Breakfast",
     category: 'disney-world-news',
+    narration: 'The Hollywood Studios breakfast costs less than other character meals.',
   });
   assert.match(prompt, /Minnie's Holiday Dine Breakfast/);
   assert.match(prompt, /Photorealistic editorial travel photograph/);
+  assert.match(prompt, /restaurant|buffet|holiday decorations/i);
+  assert.match(prompt, /unknown or random guest/i);
   const source = fs.readFileSync(path.join(__dirname, '../lib/openai.js'), 'utf8');
   assert.doesNotMatch(source, /moderation:\s*['"]low['"]/);
   const pipeline = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoPipeline.js'), 'utf8');

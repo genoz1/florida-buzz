@@ -48,7 +48,10 @@ async function generateImage(prompt, { quality = 'medium', size = '1536x1024' } 
 
   const data = await res.json();
   logAiUsage({ kind: 'image-generate', model: IMAGE_MODEL, usage: data.usage || null });
-  const buffer = Buffer.from(data.data[0].b64_json, 'base64');
+  const b64 = data?.data?.[0]?.b64_json;
+  if (!b64) throw new Error('OpenAI image API returned no image data');
+  const buffer = Buffer.from(b64, 'base64');
+  if (!buffer.length) throw new Error('OpenAI image API returned an empty image');
   buffer.openaiRequestId = requestIdFrom(res);
   buffer.openaiModel = IMAGE_MODEL;
   return buffer;

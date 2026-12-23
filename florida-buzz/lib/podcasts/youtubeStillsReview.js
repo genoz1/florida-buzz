@@ -159,7 +159,7 @@ function describeYoutubeProgress(episode, { now = Date.now() } = {}) {
         ? `${doneItems}/${summary.total} stills ready so far`
           + (summary.regenerating ? ` · ${summary.regenerating} regenerating` : '')
           + '. Each still can take a few minutes.'
-        : 'Planning topics and fetching place photos…',
+        : 'Planning topics and generating story-specific stills…',
       percent: Math.min(70, Math.max(8, base)),
       summary,
       youtube_url: board.youtube_url,
@@ -329,7 +329,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     for (const stillId of ids) {
       const item = board.items.find((entry) => entry.id === stillId);
       if (!item) throw new Error(`Still not found: ${stillId}`);
-      if (!item.public_url) {
+      if (!item.public_url || item.status === 'failed') {
         throw new Error(`Cannot approve "${item.label || stillId}" without an image — regenerate it first`);
       }
     }
