@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { Jimp } = require('jimp');
 const { createVideoPipeline, planTopicVisuals } = require('../lib/podcasts/videoPipeline');
 const { createMemoryStore } = require('../lib/podcasts/memoryStore');
-const { getStillsBoard, reconcileEpisodeStillsBoard } = require('../lib/podcasts/youtubeStillsReview');
+const { getStillsBoard, reconcileEpisodeStillsBoard, reconcileIdleStillsBoard } = require('../lib/podcasts/youtubeStillsReview');
 const { buildScenePlan } = require('../lib/podcasts/videoPlan');
 const {
   excludedSources,
@@ -362,6 +362,54 @@ test('reconcile keeps an approved still when its subject moves to a later segmen
   assert.equal(kept.segment_slug, holiday.segmentSlug);
   assert.equal(items.some((item) => /Adult Character/.test(item.label)), false);
   assert.ok(removed.some((item) => item.label === 'Adult Character Meetings'));
+});
+
+test('opening a stale review board drops obsolete stills without generating images', async () => {
+  const store = createMemoryStore();
+  const show = await store.getShow('florida-buzz-disney');
+  const episode = await store.createEpisode(show.id, {
+    title: 'Stale board',
+    slug: 'stale-board',
+  });
+  for (const source of SOURCES) await store.addSource(episode.id, source);
+  await store.updateEpisode(episode.id, { script_text: SCRIPT });
+  const planned = planStillsFromScript({ scriptText: SCRIPT, sources: SOURCES });
+  const mexico = planned.stills.find((still) => still.segmentSlug === 'story-1');
+  await store.updateEpisode(episode.id, {
+    outline_json: {
+      youtube_stills: {
+        status: 'ready_for_review',
+        items: [
+          {
+            id: 'story-1-0',
+            segment_slug: 'story-1',
+            image_index: 0,
+            label: mexico.label,
+            subject: mexico.subject,
+            status: 'approved',
+            public_url: 'https://example.test/mexico.png',
+          },
+          {
+            id: 'story-6-0',
+            segment_slug: 'story-6',
+            image_index: 0,
+            label: 'Adult Character Meetings',
+            subject: 'Adult Character Meetings',
+            status: 'failed',
+            public_url: null,
+          },
+        ],
+      },
+    },
+  });
+  const fresh = await store.getEpisodeById(episode.id);
+  const sources = await store.listSources(episode.id);
+  const { board, removed } = await reconcileIdleStillsBoard(store, fresh, sources);
+  assert.ok(removed.some((item) => item.label === 'Adult Character Meetings'));
+  assert.equal(board.items.some((item) => /Adult Character/.test(item.label)), false);
+  assert.equal(board.items.find((item) => item.public_url === 'https://example.test/mexico.png')?.status, 'approved');
+  const admin = require('node:fs').readFileSync(require('node:path').join(__dirname, '../lib/podcasts/routerAdmin.js'), 'utf8');
+  assert.match(admin, /reconcileIdleStillsBoard/);
 });
 
 test('topic planner cannot reintroduce an excluded article from model output', async () => {

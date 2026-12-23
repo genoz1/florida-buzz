@@ -21,7 +21,7 @@ const { EVERGREEN_TOPICS } = require('./evergreenTopics');
 const { recoverStuckPodcastWork } = require('./recoverStuck');
 const { describeAudioProgress } = require('./audioStatus');
 const { queueYouTubePublish } = require('./autoPublish');
-const { getStillsBoard, boardSummary, describeYoutubeProgress } = require('./youtubeStillsReview');
+const { getStillsBoard, boardSummary, describeYoutubeProgress, reconcileIdleStillsBoard } = require('./youtubeStillsReview');
 
 function createAdminRouter({
   store,
@@ -240,10 +240,12 @@ function createAdminRouter({
   router.get(
     '/episodes/:id',
     handle(async (req, res) => {
-      const episode = await store.getEpisodeById(req.params.id);
+      let episode = await store.getEpisodeById(req.params.id);
       if (!episode) return res.status(404).send('Episode not found');
       const show = await defaultShow();
       const sources = await store.listSources(episode.id);
+      // Drop stills that are no longer in the stored script when the review board is opened.
+      ({ episode } = await reconcileIdleStillsBoard(store, episode, sources));
       const jobs = await store.listJobs(episode.id);
       const outline = await store.latestScript(episode.id, 'outline');
       const conversation = await store.latestScript(episode.id, 'conversation');

@@ -258,6 +258,26 @@ async function reconcileEpisodeStillsBoard(store, episode, sources = []) {
   return { ...saved, removed };
 }
 
+async function reconcileIdleStillsBoard(store, episode, sources = []) {
+  const board = getStillsBoard(episode);
+  if (!board.items.length || !String(episode?.script_text || '').trim()) {
+    return { episode, board, removed: [], reconciled: false };
+  }
+  if (board.status === 'generating' || board.status === 'building_video') {
+    return { episode, board, removed: [], reconciled: false };
+  }
+  const result = await reconcileEpisodeStillsBoard(store, episode, sources);
+  const fresh = typeof store.getEpisodeById === 'function'
+    ? await store.getEpisodeById(episode.id)
+    : episode;
+  return {
+    episode: fresh || episode,
+    board: getStillsBoard(fresh || episode),
+    removed: result.removed || [],
+    reconciled: true,
+  };
+}
+
 function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
   const activeVideos = new Set();
   async function prepareStillsForReview(episode, { force = false } = {}) {
@@ -733,6 +753,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     prepareStillsForReview,
     queueStillsPrepare,
     reconcileEpisodeStillsBoard: (episode, sources) => reconcileEpisodeStillsBoard(store, episode, sources),
+    reconcileIdleStillsBoard: (episode, sources) => reconcileIdleStillsBoard(store, episode, sources),
     approveStill,
     approveStillsBulk,
     approveAllStills,
@@ -752,4 +773,5 @@ module.exports = {
   describeYoutubeProgress,
   createYoutubeStillsReview,
   reconcileEpisodeStillsBoard,
+  reconcileIdleStillsBoard,
 };
