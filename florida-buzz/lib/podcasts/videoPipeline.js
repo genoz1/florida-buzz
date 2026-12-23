@@ -18,7 +18,12 @@ const {
   stillFailureReason,
 } = require('../imageApiErrors');
 const { probeMp3DurationSec } = require('./audioPipeline');
-const { buildScenePlan, parseMarkedSegments, sourceStoryTitle, storyHeadline } = require('./videoPlan');
+const { buildScenePlan, storyHeadline } = require('./videoPlan');
+const {
+  planStillsFromScript,
+  reconcileStillsBoardItems,
+  stillMatchesPlan,
+} = require('./stillsScriptPlan');
 const {
   broadenVisualPrompt,
   buildSpecificSubjectPrompt,
@@ -211,61 +216,62 @@ function parseJsonObject(value) {
   }
 }
 
-function articleSources(sources) {
-  const list = Array.isArray(sources) ? sources.filter((source) => source && source.title) : [];
-  const articles = list.filter((source) => source.source_kind === 'article');
-  return articles.length ? articles : list;
+function groundedTitle(candidate, passage, fallback) {
+  const title = storyHeadline(candidate, '');
+  if (!title) return fallback;
+  const hay = String(passage || '').toLowerCase();
+  const words = title.toLowerCase().split(/\s+/).filter((word) => word.length > 3);
+  if (words.length && words.every((word) => hay.includes(word))) return title;
+  return fallback;
 }
 
-function topicsFromSources(storySegments, articles) {
-  return storySegments.map((segment, index) => ({
-    slug: segment.slug,
-    title: sourceStoryTitle(articles[index], `Disney World Update ${index + 1}`),
-    description: '',
-    category: 'disney-world-news',
-    prompts: [],
-  }));
-}
-
-async function planTopicVisuals({ episode, aiText, sources = [] }) {
-  const segments = parseMarkedSegments(episode.script_text || '');
-  const storySegments = segments.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug));
-  const articles = articleSources(sources);
-  const fallbackTopics = () => topicsFromSources(storySegments, articles);
-  if (!storySegments.length || !aiText?.generateText) return fallbackTopics();
-  // Keep evidence short so the model returns valid JSON under the token budget.
-  const evidence = storySegments.map((segment, index) => ({
-    slug: segment.slug,
-    sourceTitle: articles[index]?.title || '',
-    transcript: segment.text.slice(0, 700),
+async function planTopicVisuals({ episode, aiText, sources = [], imagesPerTopic = 2 }) {
+  const planned = planStillsFromScript({
+    scriptText: episode.script_text || '',
+    sources,
+    imagesPerTopic,
+  });
+  const fallbackTopics = () => planned.topics;
+  if (!planned.topics.length || !aiText?.generateText) return fallbackTopics();
+  // The script plan is the source of truth. The model may only refine titles
+  // and prompts for subjects already found in the narration.
+  const evidence = planned.stills.map((still) => ({
+    slug: still.segmentSlug,
+    imageIndex: still.imageIndex,
+    subject: still.subject,
+    transcript: String(still.passage || '').slice(0, 700),
   }));
   const system = `You plan accurate cinematic illustrated visuals for the Florida Buzz Disney World news podcast YouTube episode.
 Return strict JSON only (no markdown): {"topics":[{"slug":"story-1","title":"short on-screen topic title","description":"max 5 words, under 32 characters","category":"stable-reusable-category","prompts":["prompt 1","prompt 2"]}]}.
-Each title is a 2-6 word headline of the place or subject, such as "Contemporary Resort" or "Nomad Lounge Perk". Never a spoken sentence and never the transcript's first line. When sourceTitle is present, base the title on that headline.
-Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use exactly two prompts per story. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that story. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display). Never people panels. Style: photorealistic travel photo intent, natural daylight, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
+Each title is a 2-6 word headline of the place or subject already named in that still's transcript. Never introduce a subject that is absent from the transcript, even if it appeared in research notes.
+Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use one prompt per planned still. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that narration passage. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display). Never people panels. Style: photorealistic travel photo intent, natural daylight, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
 Geography locks: Magic Kingdom ticket machines are at the entrance before the railroad bridge — never on Main Street with the castle. BoardWalk is pedestrian wood only. runDisney on park paths only. Contemporary monorail THROUGH the A-frame.`;
-  const user = JSON.stringify({ episodeTitle: episode.title, segments: evidence });
+  const user = JSON.stringify({ episodeTitle: episode.title, stills: evidence });
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     try {
       const raw = await aiText.generateText(system, user, attempt === 1 ? 2200 : 1600);
       const parsed = parseJsonObject(raw);
       const topics = Array.isArray(parsed.topics) ? parsed.topics : [];
       if (!topics.length) throw new Error('Topic planner returned empty topics');
-      return storySegments.map((segment, index) => {
-        const planned = topics.find((topic) => topic && topic.slug === segment.slug) || {};
+      return planned.topics.map((topic) => {
+        const aiTopic = topics.find((entry) => entry && entry.slug === topic.slug) || {};
+        const passage = planned.stills
+          .filter((still) => still.segmentSlug === topic.slug)
+          .map((still) => still.passage)
+          .join(' ');
+        const prompts = Array.isArray(aiTopic.prompts) ? aiTopic.prompts.filter(Boolean) : [];
         return {
-          slug: segment.slug,
-          title: storyHeadline(planned.title, '')
-            || sourceStoryTitle(articles[index], `Disney World Update ${index + 1}`),
-          description: String(planned.description || '').replace(/\s+/g, ' ').trim(),
-          category: String(planned.category || 'disney-world-news').trim() || 'disney-world-news',
-          prompts: Array.isArray(planned.prompts) ? planned.prompts.filter(Boolean).slice(0, 2) : [],
+          ...topic,
+          title: groundedTitle(aiTopic.title, passage, topic.title),
+          description: String(aiTopic.description || topic.description || '').replace(/\s+/g, ' ').trim(),
+          category: String(aiTopic.category || topic.category || 'disney-world-news').trim() || 'disney-world-news',
+          prompts: topic.prompts.map((prompt, index) => prompts[index] || prompt),
         };
       });
     } catch (err) {
       console.warn(`[podcasts] Topic visual planner attempt ${attempt} failed: ${err.message}`);
       if (attempt === 2) {
-        console.warn('[podcasts] Continuing YouTube render with default story titles (planner JSON unusable)');
+        console.warn('[podcasts] Continuing YouTube render with script-derived story titles (planner JSON unusable)');
         return fallbackTopics();
       }
     }
@@ -745,9 +751,12 @@ function createVideoPipeline({
       segment_slug: scene.segmentSlug,
       image_index: Number(scene.imageIndex) || 0,
       label: scene.label,
+      subject: scene.subject || scene.label,
       category: scene.category || '',
       prompt: scene.prompt || '',
-      caption: scene.caption || '',
+      caption: scene.caption || scene.passage || '',
+      passage: scene.passage || scene.caption || '',
+      source_title: scene.sourceTitle || '',
       visual_key: scene.visualKey || '',
       public_url: result.public_url || null,
       storage_path: result.storagePath || result.storage_path || null,
@@ -772,7 +781,12 @@ function createVideoPipeline({
     const sources = typeof store.listSources === 'function'
       ? await store.listSources(episode.id).catch(() => [])
       : [];
-    return planTopicVisuals({ episode, aiText, sources });
+    return planTopicVisuals({
+      episode,
+      aiText,
+      sources,
+      imagesPerTopic: cfg.youtubeImagesPerTopic,
+    });
   }
 
   async function resolvePlanForEpisode(episode, opts = {}) {
@@ -803,6 +817,14 @@ function createVideoPipeline({
         });
       }
     }
+    const sources = typeof store.listSources === 'function'
+      ? await store.listSources(episode.id).catch(() => [])
+      : [];
+    const stillPlan = planStillsFromScript({
+      scriptText: episode.script_text,
+      sources,
+      imagesPerTopic: cfg.youtubeImagesPerTopic,
+    });
     const plan = buildScenePlan({
       scriptText: episode.script_text,
       totalSeconds,
@@ -810,8 +832,10 @@ function createVideoPipeline({
       topicMeta,
       imagesPerTopic: cfg.youtubeImagesPerTopic,
       episodeId: episode.id,
+      stillPlan,
+      sources,
     });
-    return { plan, show, totalSeconds, topicMeta };
+    return { plan, show, totalSeconds, topicMeta, stillPlan };
   }
 
   /**
@@ -820,13 +844,14 @@ function createVideoPipeline({
   async function prepareStillsBoard(episode, { force = false, existingBoard = null, onProgress = null } = {}) {
     const { plan } = await resolvePlanForEpisode(episode);
     const topicScenes = plan.scenes.filter((scene) => scene.kind === 'topic');
-    const prior = new Map((existingBoard?.items || []).map((item) => [item.id, item]));
+    const reconciled = reconcileStillsBoardItems(existingBoard?.items || [], topicScenes);
+    const prior = new Map(reconciled.items.map((item) => [item.id, item]));
     const items = [];
     let failedCount = 0;
     for (const scene of topicScenes) {
       const id = stillKey(scene.segmentSlug, scene.imageIndex);
       const previous = prior.get(id);
-      if (shouldReuseExistingStill(previous, { force })) {
+      if (shouldReuseExistingStill(previous, { force }) && stillMatchesPlan(previous, scene)) {
         if (previous.status === 'failed') failedCount += 1;
         items.push({
           ...stillItemFromScene(scene, previous),
@@ -967,16 +992,29 @@ function createVideoPipeline({
     });
   }
 
-  async function loadApprovedStillsMap(board) {
+  async function loadApprovedStillsMap(board, plannedScenes = []) {
     const prepared = new Map();
     const failures = [];
-    for (const item of board?.items || []) {
+    const planned = Array.isArray(plannedScenes) ? plannedScenes.filter((scene) => scene.kind === 'topic') : [];
+    const items = planned.length
+      ? planned.map((scene) => {
+        const match = (board?.items || []).find((item) => stillMatchesPlan(item, scene));
+        return match || {
+          segment_slug: scene.segmentSlug,
+          image_index: scene.imageIndex,
+          label: scene.label,
+          status: 'missing',
+          public_url: null,
+        };
+      })
+      : (board?.items || []);
+    for (const item of items) {
       const key = `${item.segment_slug}:${Number(item.image_index) || 0}`;
       if (item.status !== 'approved' || !item.public_url) {
         failures.push({
           key,
           label: item.label,
-          reason: item.status === 'failed' ? 'failed' : 'not_approved',
+          reason: item.status === 'failed' ? 'failed' : item.status === 'missing' ? 'not_in_script_plan' : 'not_approved',
           correction: item.error || item.rejection_note || null,
         });
         continue;
@@ -1061,6 +1099,14 @@ function createVideoPipeline({
         && typeof episode.outline_json.audio_section_timings === 'object'
           ? episode.outline_json.audio_section_timings
           : null;
+      const sourcesForPlan = typeof store.listSources === 'function'
+        ? await store.listSources(episode.id).catch(() => [])
+        : [];
+      const stillPlan = planStillsFromScript({
+        scriptText: episode.script_text,
+        sources: sourcesForPlan,
+        imagesPerTopic: cfg.youtubeImagesPerTopic,
+      });
       const plan = buildScenePlan({
         scriptText: episode.script_text,
         totalSeconds,
@@ -1069,6 +1115,8 @@ function createVideoPipeline({
         imagesPerTopic: cfg.youtubeImagesPerTopic,
         episodeId: episode.id,
         segmentDurationsBySlug,
+        stillPlan,
+        sources: sourcesForPlan,
       });
       if (segmentDurationsBySlug) {
         console.log(`[podcasts] YouTube scene timing using stored TTS section durations for ${episode.id}`);
@@ -1086,7 +1134,7 @@ function createVideoPipeline({
       let failures;
       if (approvedStillsBoard) {
         // Admin-approved board is the only still source when creating the video.
-        ({ prepared, failures } = await loadApprovedStillsMap(approvedStillsBoard));
+        ({ prepared, failures } = await loadApprovedStillsMap(approvedStillsBoard, plan.scenes));
         if (failures.length || prepared.size < topicCount) {
           const summary = failures.map((f) => `${f.label} (${f.reason})`).join('; ') || 'incomplete approved still set';
           const err = new Error(`YouTube stills not fully approved — refusing to render/publish: ${summary}`);
@@ -1409,6 +1457,7 @@ module.exports = {
   fetchBuffer,
   parseJsonObject,
   planTopicVisuals,
+  planStillsFromScript,
   resolveVideoTotalSeconds,
   stripHtml,
   topicMotionFilter,
