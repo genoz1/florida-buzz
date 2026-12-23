@@ -38,6 +38,39 @@ function looksLikePeoplePrimaryText(...parts) {
   return PEOPLE_PRIMARY.test(hay);
 }
 
+/** Park names hiding in an article title or slug, including hyphenated slugs. */
+function looksLikeDisneyPlacePhoto(title = '') {
+  return /\b(disney|epcot|magic kingdom|hollywood studios|animal kingdom|board\s*-?\s*walk|contemporary|cinderella|spaceship earth|main street|monorail)\b/i.test(String(title || ''));
+}
+
+function placeHintsFromText(text = '') {
+  const hay = String(text || '').replace(/[-_/]+/g, ' ');
+  const hints = [];
+  for (const re of PLACE_NAME_PATTERNS) {
+    const match = hay.match(re);
+    if (match) hints.push(match[0]);
+  }
+  return [...new Set(hints)].join(' ');
+}
+
+/**
+ * A review note can mention the story ("character breakfast") without saying
+ * the photo itself shows a person. Only treat the photo as people-primary when
+ * the correction says a person, guest, or character is in the picture.
+ */
+function reviewSaysPhotoShowsPeople(correction = '') {
+  const text = String(correction || '');
+  if (!text) return false;
+  // "does not depict the character breakfast" is a subject miss, not a person in frame.
+  if (/\b(?:does not|doesn't|do not|missing|without)\b/i.test(text)
+    && !/\b(?:people|person|guests?|portrait)\b[\s\S]{0,24}\b(?:primary|foreground|subject|visible)\b/i.test(text)) {
+    return false;
+  }
+  if (/\b(people|person|portrait|guests?|panel guests?)\b/i.test(text)) return true;
+  return /\b(?:shows?|showing|depicts?|featuring)\s+(?:a\s+|the\s+)?(?:disney\s+)?(?:characters?|minnie|mickey|goofy|donald|pluto)\b/i.test(text)
+    || /\b(?:character|minnie|mickey|goofy)\b[\s\S]{0,32}\b(?:primary subject|in frame|foreground)\b/i.test(text);
+}
+
 const PLACE_NAME_PATTERNS = [
   /\bDisney'?s?\s+Board\s*-?\s*Walk(?:\s+Inn|\s+Villas)?\b/i,
   /\bContemporary(?:\s+Resort)?\b/i,
@@ -111,7 +144,16 @@ const CURATED_COMMONS_FILES = [
     match: /\b(board\s*-?\s*walk)\b/i,
     titles: ["File:Disney's BoardWalk Inn, Walt Disney World Resort, Orlando, Florida (15631367141).jpg"],
   },
+  {
+    match: /\bhollywood studios\b/i,
+    titles: [
+      "File:Hollywood Boulevard at Disney's Hollywood Studios by The Consortium.jpg",
+      "File:Sunset Boulevard at Disney's Hollywood Studios.jpg",
+    ],
+  },
 ];
+
+const PEOPLE_STORY_PLACE_FALLBACK = 'Magic Kingdom Walt Disney World';
 
 /**
  * Specific story subjects that must NOT collapse into generic Magic Kingdom /
@@ -551,6 +593,14 @@ function placeSearchFallbacks({ label = '', prompt = '', direction = '', primary
   if (!directionPlace && !specific && label) {
     push(`${label} Walt Disney World`);
   }
+  // Commons search misses queries that bury the park name inside a character headline.
+  if (!specific && /\bhollywood studios\b/i.test(hay)) {
+    push("Disney's Hollywood Studios");
+    push('Hollywood Boulevard Disney Hollywood Studios');
+  }
+  if (!specific && looksLikePeoplePrimaryText(label, prompt) && !placeHintsFromText(hay)) {
+    push(PEOPLE_STORY_PLACE_FALLBACK);
+  }
   // No Main Street railroad-station last resort — that file became a spam stand-in.
   // Thin labels fall through to AI subject generation instead.
   return out.filter((q) => q !== String(primaryQuery || '').trim());
@@ -611,6 +661,50 @@ function overlapScore(a, b) {
   let hit = 0;
   for (const word of aw) if (bw.has(word)) hit += 1;
   return hit / Math.max(aw.size, bw.size);
+}
+
+async function matchedArticleContext({
+  label = '',
+  episodeId,
+  store,
+  supabase,
+} = {}) {
+  if (!episodeId || !store?.listSources) return { placeHint: '', peoplePrimary: false, title: '', slug: '' };
+  const sources = await store.listSources(episodeId);
+  const articles = (sources || []).filter(
+    (source) => source.source_kind === 'article' && source.included !== false && (source.meta?.slug || source.url)
+  );
+  const ranked = articles
+    .map((source) => ({
+      source,
+      score: Math.max(
+        overlapScore(label, source.title),
+        overlapScore(label, source.meta?.slug || '')
+      ),
+    }))
+    .filter((row) => row.score >= 0.25)
+    .sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  if (!best) return { placeHint: '', peoplePrimary: false, title: '', slug: '' };
+
+  let title = best.source.title || '';
+  let slug = best.source.meta?.slug || '';
+  if (slug && supabase) {
+    const { data, error } = await supabase
+      .from('articles')
+      .select('title,slug')
+      .eq('slug', slug)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    title = data?.title || title;
+    slug = data?.slug || slug;
+  }
+  return {
+    title,
+    slug,
+    placeHint: placeHintsFromText(`${title} ${slug}`),
+    peoplePrimary: looksLikePeoplePrimaryText(title, slug, label),
+  };
 }
 
 async function findArticleHeroReference({
@@ -706,7 +800,9 @@ async function findPlaceReferencePhoto({
       );
       return null;
     }
-    const peoplePrimary = looksLikePeoplePrimaryText(ref.title, ref.credit, ref.imageUrl, label, prompt);
+    // Judge the photo itself. A story about Minnie or a character greeting does
+    // not make a Hollywood Studios or Magic Kingdom place photo people-primary.
+    const peoplePrimary = looksLikePeoplePrimaryText(ref.title, ref.credit, ref.imageUrl, ref.pageUrl);
     return {
       ...ref,
       subjectKind: peoplePrimary ? 'people' : 'place',
@@ -721,7 +817,17 @@ async function findPlaceReferencePhoto({
   // generation could be moderation-blocked and the review card saved nothing.
   // accept() / referenceMatchesSubject still drop landmark stand-ins.
   // People-panel heroes are filtered inside findArticleHeroReference.
+  let articleContext = { placeHint: '', peoplePrimary: false, title: '', slug: '' };
   if (!directionPlace) {
+    articleContext = await matchedArticleContext({
+      label,
+      episodeId,
+      store,
+      supabase,
+    }).catch((err) => {
+      console.warn(`[podcasts] Article place lookup failed: ${err.message}`);
+      return { placeHint: '', peoplePrimary: false, title: '', slug: '' };
+    });
     const articleRef = await findArticleHeroReference({
       label,
       episodeId,
@@ -733,10 +839,13 @@ async function findPlaceReferencePhoto({
       return null;
     });
     const acceptedArticle = accept(articleRef);
-    if (acceptedArticle) return acceptedArticle;
+    if (acceptedArticle?.subjectKind === 'place') return acceptedArticle;
   }
 
-  const query = buildPlaceSearchQuery({ label, category, prompt, direction });
+  // Keep the still label for subject matching, and add the article's park name
+  // so a clipped character headline can still find a place photo.
+  const searchPrompt = [prompt, articleContext.placeHint].filter(Boolean).join(' ');
+  const query = buildPlaceSearchQuery({ label, category, prompt: searchPrompt, direction });
   const tried = new Set();
   const trySearch = async (q) => {
     const cleaned = String(q || '').replace(/\s+/g, ' ').trim();
@@ -748,22 +857,70 @@ async function findPlaceReferencePhoto({
     });
   };
 
-  let wiki = accept(await trySearch(query));
+  const acceptPlacePhoto = (ref) => {
+    const accepted = accept(ref);
+    if (!accepted || accepted.subjectKind !== 'place') return null;
+    // Commons search for a park name can return an unrelated portrait. A
+    // people-story still needs a photo whose title is actually the park.
+    if (
+      articleContext.peoplePrimary
+      && accepted.source === 'wikimedia'
+      && !looksLikeDisneyPlacePhoto(accepted.title)
+    ) {
+      console.warn(`[podcasts] Skipping non-place Wikimedia photo for "${label}": ${accepted.title}`);
+      return null;
+    }
+    return accepted;
+  };
+
+  const curatedHay = `${direction} ${directionPlace} ${label} ${searchPrompt} ${query}`;
+  // People-story searches are unreliable, so take a known park photo first.
+  if (articleContext.peoplePrimary) {
+    const curatedFirst = acceptPlacePhoto(
+      await curatedWikimediaFallback(
+        curatedHay,
+        fetchImpl,
+        { label, prompt: searchPrompt, direction }
+      ).catch(() => null)
+    );
+    if (curatedFirst) return curatedFirst;
+  }
+
+  let wiki = acceptPlacePhoto(await trySearch(query));
   if (wiki) return wiki;
 
-  for (const fallback of placeSearchFallbacks({ label, prompt, direction, primaryQuery: query })) {
-    wiki = accept(await trySearch(fallback));
+  for (const fallback of placeSearchFallbacks({
+    label,
+    prompt: searchPrompt,
+    direction,
+    primaryQuery: query,
+  })) {
+    wiki = acceptPlacePhoto(await trySearch(fallback));
     if (wiki) return wiki;
   }
 
-  const curated = accept(
+  const curated = acceptPlacePhoto(
     await curatedWikimediaFallback(
-      `${direction} ${directionPlace} ${label} ${prompt} ${query}`,
+      curatedHay,
       fetchImpl,
-      { label, prompt, direction }
+      { label, prompt: searchPrompt, direction }
     ).catch(() => null)
   );
   if (curated) return curated;
+
+  // Character stories often name no park. A Magic Kingdom place photo can be
+  // reviewed; calling image generation with no reference saves nothing when
+  // OpenAI moderation returns no bytes.
+  if (articleContext.peoplePrimary && !articleContext.placeHint && !specific && !directionPlace) {
+    const park = acceptPlacePhoto(
+      await curatedWikimediaFallback(
+        PEOPLE_STORY_PLACE_FALLBACK,
+        fetchImpl,
+        { label: 'Magic Kingdom', prompt: 'Magic Kingdom', direction: '' }
+      ).catch(() => null)
+    );
+    if (park) return park;
+  }
 
   return null;
 }
@@ -821,8 +978,12 @@ module.exports = {
   hasSpecificSubject,
   isBannedReferencePhoto,
   licenseLooksOk,
+  looksLikeDisneyPlacePhoto,
   looksLikePeoplePrimaryText,
+  matchedArticleContext,
   overlapScore,
+  placeHintsFromText,
+  reviewSaysPhotoShowsPeople,
   placeSearchFallbacks,
   referenceMatchesSubject,
   referenceReviewQuestion,

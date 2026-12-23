@@ -20,6 +20,7 @@ const {
   findPlaceReferencePhoto,
   referenceMatchesSubject,
   referenceReviewQuestion,
+  reviewSaysPhotoShowsPeople,
   withReferencePrompt,
 } = require('./placeReferencePhoto');
 const {
@@ -649,7 +650,7 @@ function createVideoPipeline({ cfg, store, supabase, aiText, ffmpegPath }) {
     const photo = await applyStillColorFix(reference.buffer);
     const verified = await reviewStillBuffer(photo, scene, reference);
     if (!verified.ok) {
-      const peopleFailure = /\b(people|person|portrait|guest|character|panel)\b/i.test(verified.correction || '');
+      const peopleFailure = reviewSaysPhotoShowsPeople(verified.correction);
       // A failed review can still show a place photo. Do not save a people-primary photo.
       if (forReview && !peopleFailure && reference.subjectKind !== 'people') {
         await saveVisual(photo, storagePath);
