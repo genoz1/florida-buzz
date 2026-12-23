@@ -122,6 +122,9 @@ function createMemoryStore() {
         .filter((e) => e.show_id === showId)
         .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     },
+    async listEpisodesForRecovery(showId) {
+      return this.listEpisodes(showId);
+    },
     async getEpisode(showSlug, episodeSlug) {
       const show = showBySlug(showSlug);
       if (!show) return null;

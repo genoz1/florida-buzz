@@ -5,6 +5,8 @@
 // in this module so changing vendors never requires rebuilding the publishing
 // pipeline or rewriting its editorial prompts.
 
+const { logAiUsage } = require('./aiUsage');
+
 const DEFAULT_PROVIDER = 'openai';
 const DEFAULT_MODEL = 'gpt-5.6-terra';
 const DEFAULT_TIMEOUT_MS = 120000;
@@ -228,10 +230,18 @@ async function openAIRequest({
       }
     }
 
+    const searchesUsed = countSearches(data);
+    logAiUsage({
+      kind: withResearch ? 'text-research' : 'text',
+      model: modelName(withResearch),
+      usage: data.usage || null,
+      searches: searchesUsed,
+    });
+
     return {
       text,
       value,
-      searchesUsed: countSearches(data),
+      searchesUsed,
       sources: extractResearchSources(data),
       stopReason: stopReason(data),
       provider: 'openai',

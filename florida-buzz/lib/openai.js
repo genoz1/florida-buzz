@@ -1,5 +1,6 @@
 // OpenAI retired gpt-image-1 on October 23, 2026.
 // Preserve the existing prompts, quality, size, and base64 image contract.
+const { logAiUsage } = require('./aiUsage');
 const IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 
 async function generateImage(prompt, { quality = 'medium', size = '1536x1024' } = {}) {
@@ -24,6 +25,7 @@ async function generateImage(prompt, { quality = 'medium', size = '1536x1024' } 
   }
 
   const data = await res.json();
+  logAiUsage({ kind: 'image-generate', model: IMAGE_MODEL, usage: data.usage || null });
   return Buffer.from(data.data[0].b64_json, 'base64');
 }
 
@@ -69,6 +71,7 @@ async function editImageFromReference(
   const data = await res.json();
   const b64 = data?.data?.[0]?.b64_json;
   if (!b64) throw new Error('OpenAI image edit API returned no image data');
+  logAiUsage({ kind: 'image-edit', model: IMAGE_MODEL, usage: data.usage || null });
   return Buffer.from(b64, 'base64');
 }
 

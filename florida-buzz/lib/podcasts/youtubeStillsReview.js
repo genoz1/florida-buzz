@@ -542,6 +542,14 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     if (queuedVideos.has(episode.id) || activeVideos.has(episode.id)) {
       return { queued: false, reason: 'already_running' };
     }
+    // Web role must not start ffmpeg/Jimp. Leave the approved board for the
+    // job dispatcher / recover path so a 2 GB web instance cannot OOM.
+    if (String(process.env.FB_PROCESS_ROLE || '').toLowerCase() === 'web') {
+      console.log(
+        `[podcasts] YouTube create deferred for ${episode.id}: FB_PROCESS_ROLE=web (dispatcher will render)`
+      );
+      return { queued: true, mode: 'deferred' };
+    }
     queuedVideos.add(episode.id);
 
     if (!useInlineYoutubeRender()) {
