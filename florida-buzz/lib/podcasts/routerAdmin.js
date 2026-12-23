@@ -814,6 +814,32 @@ function createAdminRouter({
   );
 
   router.post(
+    '/episodes/:id/youtube-stills/:stillId/replace',
+    upload.single('still_image'),
+    handle(async (req, res) => {
+      const episode = await store.getEpisodeById(req.params.id);
+      if (!episode) return res.status(404).send('Episode not found');
+      if (!checkCsrf(episode.id, req.body.csrf)) return res.status(403).send('Expired or invalid form token');
+      if (!stillsReview?.replaceStillWithLicensedImage) {
+        throw new Error('Manual still replacement is unavailable');
+      }
+      await stillsReview.replaceStillWithLicensedImage(episode, req.params.stillId, {
+        file: req.file,
+        license: req.body.license,
+        credit: req.body.credit,
+        sourceUrl: req.body.source_url,
+        subjectNote: req.body.subject_note,
+        rightsConfirmed: req.body.rights_confirmed,
+        maxBytes: Math.min(Number(cfg.maxUploadBytes) || 8 * 1024 * 1024, 8 * 1024 * 1024),
+      });
+      res.redirect(
+        303,
+        `/admin/podcasts/episodes/${episode.id}?notice=${encodeURIComponent('still-replaced')}#youtube-stills-review`
+      );
+    })
+  );
+
+  router.post(
     '/episodes/:id/youtube-stills/:stillId/reject',
     handle(async (req, res) => {
       const episode = await store.getEpisodeById(req.params.id);

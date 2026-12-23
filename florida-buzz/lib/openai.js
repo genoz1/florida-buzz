@@ -1,10 +1,33 @@
 // OpenAI retired gpt-image-1 on October 23, 2026.
 // Preserve the existing prompts, quality, size, and base64 image contract.
 const { logAiUsage } = require('./aiUsage');
+const { createImageApiError } = require('./imageApiErrors');
 const IMAGE_MODEL = 'gpt-image-2.5-sunburst';
 
+function requestIdFrom(res) {
+  return res?.headers?.get?.('x-request-id') || res?.headers?.get?.('openai-request-id') || null;
+}
+
+async function throwImageApiError(res, { endpoint, model }) {
+  const errText = await res.text();
+  const err = createImageApiError({
+    status: res.status,
+    bodyText: errText,
+    headers: res.headers,
+    model,
+    endpoint,
+  });
+  console.error(
+    `[openai] ${endpoint} failed status=${res.status} kind=${err.kind}`
+    + ` request_id=${err.requestId || 'none'} model=${model}`
+    + ` moderation_stage=${err.moderationStage || 'n/a'} at=${err.timestamp}`
+  );
+  throw err;
+}
+
 async function generateImage(prompt, { quality = 'medium', size = '1536x1024' } = {}) {
-  const res = await fetch('https://api.openai.com/v1/images/generations', {
+  const endpoint = 'https://api.openai.com/v1/images/generations';
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -20,13 +43,15 @@ async function generateImage(prompt, { quality = 'medium', size = '1536x1024' } 
   });
 
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`OpenAI image API error ${res.status}: ${errText}`);
+    await throwImageApiError(res, { endpoint, model: IMAGE_MODEL });
   }
 
   const data = await res.json();
   logAiUsage({ kind: 'image-generate', model: IMAGE_MODEL, usage: data.usage || null });
-  return Buffer.from(data.data[0].b64_json, 'base64');
+  const buffer = Buffer.from(data.data[0].b64_json, 'base64');
+  buffer.openaiRequestId = requestIdFrom(res);
+  buffer.openaiModel = IMAGE_MODEL;
+  return buffer;
 }
 
 /**
@@ -55,7 +80,8 @@ async function editImageFromReference(
   form.append('quality', quality);
   form.append('image', new Blob([imageBuffer], { type: mime }), `reference.${ext}`);
 
-  const res = await fetch('https://api.openai.com/v1/images/edits', {
+  const endpoint = 'https://api.openai.com/v1/images/edits';
+  const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
@@ -64,15 +90,17 @@ async function editImageFromReference(
   });
 
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`OpenAI image edit API error ${res.status}: ${errText}`);
+    await throwImageApiError(res, { endpoint, model: IMAGE_MODEL });
   }
 
   const data = await res.json();
   const b64 = data?.data?.[0]?.b64_json;
   if (!b64) throw new Error('OpenAI image edit API returned no image data');
   logAiUsage({ kind: 'image-edit', model: IMAGE_MODEL, usage: data.usage || null });
-  return Buffer.from(b64, 'base64');
+  const buffer = Buffer.from(b64, 'base64');
+  buffer.openaiRequestId = requestIdFrom(res);
+  buffer.openaiModel = IMAGE_MODEL;
+  return buffer;
 }
 
-module.exports = { generateImage, editImageFromReference };
+module.exports = { generateImage, editImageFromReference, IMAGE_MODEL };

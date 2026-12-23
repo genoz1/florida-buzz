@@ -328,6 +328,7 @@ test('openai exports editImageFromReference', () => {
   const openai = require('../lib/openai');
   assert.equal(typeof openai.editImageFromReference, 'function');
   assert.equal(typeof openai.generateImage, 'function');
+  assert.equal(openai.IMAGE_MODEL, 'gpt-image-2.5-sunburst');
 });
 
 test('photoreal YouTube style forbids yellow wash; legacy illustration kept', () => {

@@ -389,6 +389,8 @@ test('publish and admin routes queue stills review instead of immediate video', 
   assert.match(admin, /youtube-stills\/create-video/);
   assert.match(admin, /youtube-stills\/reject-bulk/);
   assert.match(admin, /youtube-stills\/approve-bulk/);
+  assert.match(admin, /youtube-stills\/:stillId\/replace/);
+  assert.match(admin, /replaceStillWithLicensedImage/);
   assert.match(admin, /rejectStillsBulk/);
   assert.match(admin, /approveStillsBulk/);
   assert.match(admin, /still_notes/);
@@ -422,6 +424,8 @@ test('publish and admin routes queue stills review instead of immediate video', 
   assert.match(view, /stillSelectAll/);
   assert.match(view, /still_notes\[/);
   assert.match(view, /Create YouTube video/);
+  assert.match(view, /Replace with a licensed image/);
+  assert.match(view, /OpenAI Support details/);
   assert.match(view, /\?.*v=/);
 });
 
