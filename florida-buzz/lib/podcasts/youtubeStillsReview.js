@@ -11,6 +11,7 @@ const {
   buildSupportPack,
   isModerationKind,
 } = require('../imageApiErrors');
+const { planStillsFromScript, reconcileStillsBoardItems } = require('./stillsScriptPlan');
 
 function stillKey(segmentSlug, imageIndex) {
   return `${String(segmentSlug || 'story')}-${Number(imageIndex) || 0}`;
@@ -229,6 +230,34 @@ function describeYoutubeProgress(episode, { now = Date.now() } = {}) {
   };
 }
 
+async function reconcileEpisodeStillsBoard(store, episode, sources = []) {
+  const board = getStillsBoard(episode);
+  if (!board.items.length) return { board, removed: [] };
+  const planned = planStillsFromScript({
+    scriptText: episode?.script_text || '',
+    sources,
+  });
+  const { items, removed } = reconcileStillsBoardItems(board.items, planned.stills);
+  if (!removed.length && items.length === board.items.length
+    && items.every((item, index) => item.id === board.items[index]?.id && item.label === board.items[index]?.label)) {
+    return { board, removed };
+  }
+  const nextStatus = items.length && items.every((item) => item.status === 'approved' && item.public_url)
+    ? 'approved'
+    : items.some((item) => item.public_url)
+      ? 'ready_for_review'
+      : 'idle';
+  const saved = await saveStillsBoard(store, episode, {
+    ...board,
+    status: board.youtube_url ? board.status : nextStatus,
+    items,
+    last_error: removed.length
+      ? `Removed ${removed.length} still(s) that are not in the finalized script`
+      : board.last_error,
+  });
+  return { ...saved, removed };
+}
+
 function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
   const activeVideos = new Set();
   async function prepareStillsForReview(episode, { force = false } = {}) {
@@ -241,7 +270,13 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       last_error: null,
     });
     try {
-      const fresh = await store.getEpisodeById(episode.id);
+      let fresh = await store.getEpisodeById(episode.id);
+      const sources = typeof store.listSources === 'function'
+        ? await store.listSources(fresh.id).catch(() => [])
+        : [];
+      // Drop stills that are no longer in the finalized script before any image generation.
+      await reconcileEpisodeStillsBoard(store, fresh, sources);
+      fresh = await store.getEpisodeById(episode.id);
       const result = await videoPipeline.prepareStillsBoard(fresh, {
         force,
         existingBoard: getStillsBoard(fresh),
@@ -697,6 +732,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     boardSummary,
     prepareStillsForReview,
     queueStillsPrepare,
+    reconcileEpisodeStillsBoard: (episode, sources) => reconcileEpisodeStillsBoard(store, episode, sources),
     approveStill,
     approveStillsBulk,
     approveAllStills,
@@ -715,4 +751,5 @@ module.exports = {
   boardSummary,
   describeYoutubeProgress,
   createYoutubeStillsReview,
+  reconcileEpisodeStillsBoard,
 };

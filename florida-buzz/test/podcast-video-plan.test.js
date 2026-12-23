@@ -404,7 +404,8 @@ test('pipeline gates YouTube publish on verified place-photo stills', () => {
   assert.match(source, /story stills verified/);
   assert.match(source, /hardenPlacePrompt/);
   assert.match(source, /PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS/);
-  assert.match(source, /Continuing YouTube render with default story titles/);
+  assert.match(source, /Continuing YouTube render with script-derived story titles/);
+  assert.match(source, /planStillsFromScript/);
 });
 
 test('broaden prompts forbid multi-land mashups', () => {

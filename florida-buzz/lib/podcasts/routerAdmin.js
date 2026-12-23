@@ -468,6 +468,10 @@ function createAdminRouter({
         // Keep preview/approved/published statuses when regenerating script text.
         await store.updateEpisode(episode.id, { updated_at: new Date().toISOString() });
       }
+      if (stillsReview?.reconcileEpisodeStillsBoard) {
+        const fresh = await store.getEpisodeById(episode.id);
+        await stillsReview.reconcileEpisodeStillsBoard(fresh, sources);
+      }
       res.redirect(
         303,
         `/admin/podcasts/episodes/${episode.id}?notice=${encodeURIComponent(

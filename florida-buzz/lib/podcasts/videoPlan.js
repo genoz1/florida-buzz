@@ -148,6 +148,10 @@ function allocateDurations({
   });
 }
 
+function stillDurationWeights(stills) {
+  return stills.map((still) => Math.max(1, plainSpeech(still.passage || still.caption || '').split(/\s+/).filter(Boolean).length));
+}
+
 function buildScenePlan({
   scriptText,
   totalSeconds,
@@ -156,14 +160,24 @@ function buildScenePlan({
   imagesPerTopic = DEFAULT_IMAGES_PER_TOPIC,
   episodeId = 'episode',
   segmentDurationsBySlug = null,
+  stillPlan = null,
+  sources = [],
 } = {}) {
   const segments = parseMarkedSegments(scriptText);
   if (!segments.length) throw new Error('Podcast script has no usable segments');
+  const planned = stillPlan && Array.isArray(stillPlan.stills)
+    ? stillPlan
+    : require('./stillsScriptPlan').planStillsFromScript({
+      scriptText,
+      sources,
+      imagesPerTopic,
+    });
+  const plannedTopics = Array.isArray(planned.topics) && planned.topics.length ? planned.topics : topicMeta;
   const timed = allocateDurations({
     segments,
     totalSeconds,
     introSeconds: bumperSeconds,
-    topicMeta,
+    topicMeta: plannedTopics,
     segmentDurationsBySlug,
   });
   const scenes = [];
@@ -208,36 +222,56 @@ function buildScenePlan({
       return;
     }
 
-    const prompts = Array.isArray(segment.prompts) ? segment.prompts.filter(Boolean) : [];
-    const count = Math.max(1, Math.min(3, Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC, prompts.length || DEFAULT_IMAGES_PER_TOPIC));
-    const captionChunks = splitCaptionChunks(plainSpeech(segment.text), count);
-    const stillDuration = segment.durationSeconds / count;
-    for (let i = 0; i < count; i += 1) {
+    const plannedStills = (planned.stills || []).filter((still) => still.segmentSlug === segment.slug);
+    const fallbackPrompts = Array.isArray(segment.prompts) ? segment.prompts.filter(Boolean) : [];
+    const stills = plannedStills.length
+      ? plannedStills
+      : Array.from({ length: Math.max(1, Math.min(3, Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC)) }, (_, i) => ({
+        segmentSlug: segment.slug,
+        imageIndex: i,
+        label: segment.title,
+        subject: segment.title,
+        passage: splitCaptionChunks(plainSpeech(segment.text), Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC)[i] || '',
+        prompt: fallbackPrompts[i] || '',
+        category: segment.category,
+      }));
+    const weights = stillDurationWeights(stills);
+    const weightSum = weights.reduce((sum, weight) => sum + weight, 0) || stills.length;
+    stills.forEach((still, i) => {
+      const stillDuration = segment.durationSeconds * (weights[i] / weightSum);
       const prompt =
-        prompts[i] ||
-        `Cinematic photorealistic editorial travel photograph of ${segment.title} at Walt Disney World, ` +
+        still.prompt ||
+        fallbackPrompts[i] ||
+        `Cinematic photorealistic editorial travel photograph of ${still.label || segment.title} at Walt Disney World, ` +
           `immersive eye-level view, bright Florida daylight, strong foreground subject, no text or logos`;
-      const caption = captionChunks[i] || '';
+      const caption = still.passage || still.caption || '';
       const captionBeats = captionBeatsFromSpeech(caption, stillDuration);
       scenes.push({
         kind: 'topic',
         durationSeconds: stillDuration,
-        label: segment.title,
+        label: still.label || segment.title,
+        subject: still.subject || still.label || segment.title,
         description: segment.description || '',
-        category: segment.category,
+        category: still.category || segment.category,
         prompt,
         caption,
+        passage: caption,
         captionBeats,
-        imageIndex: i,
-        visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: i }),
+        imageIndex: Number(still.imageIndex) || i,
+        visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: Number(still.imageIndex) || i }),
         segmentSlug: segment.slug,
+        sourceTitle: still.sourceTitle || '',
       });
-    }
+    });
   });
   if (coverSeconds > 0) {
     scenes.unshift({ kind: 'cover', durationSeconds: coverSeconds, label: 'Florida Buzz intro' });
   }
-  return { scenes, topics: timed.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug)) };
+  return {
+    scenes,
+    topics: timed.filter((segment) => !/^(open|midroll|partner|close|outro)/.test(segment.slug)),
+    stillPlan: planned,
+  };
 }
 
 /** Split spoken story text across stills — keep every word (no truncate). */
@@ -313,5 +347,6 @@ module.exports = {
   splitCaptionChunks,
   splitNamedOpen,
   stableVisualKey,
+  stillDurationWeights,
   wordCount,
 };

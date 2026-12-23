@@ -635,6 +635,11 @@ async function createWeeklyDraft({
         });
         await store.updateEpisode(episode.id, { script_text: script, last_error: null });
         await store.setStatus(episode.id, 'script_ready');
+        const { reconcileEpisodeStillsBoard } = require('./youtubeStillsReview');
+        const scripted = await store.getEpisodeById(episode.id);
+        await reconcileEpisodeStillsBoard(store, scripted, sources).catch((err) => {
+          console.warn(`[podcasts] Could not reconcile YouTube stills after script update: ${err.message}`);
+        });
       } catch (err) {
         scriptAiError = `Script AI unavailable: ${String(err.message || err).slice(0, 500)}`;
         console.warn('[podcasts] outline/script generation failed; keeping draft for manual script:', err.message);
@@ -668,6 +673,11 @@ async function createWeeklyDraft({
         last_error:
           scriptAiError ||
           'Full AI conversation script was not generated. This draft is only a short scaffold — do not publish. Clear the script box and click Save / generate script, then Generate private preview.',
+      });
+      const { reconcileEpisodeStillsBoard } = require('./youtubeStillsReview');
+      const scaffolded = await store.getEpisodeById(episode.id);
+      await reconcileEpisodeStillsBoard(store, scaffolded, sources).catch((err) => {
+        console.warn(`[podcasts] Could not reconcile YouTube stills after scaffold script: ${err.message}`);
       });
       await store.saveScript(episode.id, 'conversation', script, {
         week_key: weekKey,
