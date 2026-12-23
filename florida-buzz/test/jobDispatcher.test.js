@@ -62,6 +62,7 @@ test('dispatcher caps each tick and leaves the rest for the next run', async () 
     store,
     maxJobs: 2,
     dryRun: false,
+    cutoverAt: Date.parse('2026-12-20T00:00:00.000Z'),
     logger: { log() {}, error() {} },
     runJob: async (job) => {
       ran.push(job.name);
@@ -91,6 +92,138 @@ test('YouTube worker wait treats a non-zero exit as failure', async () => {
   const result = await pending;
   assert.equal(result.ok, false);
   assert.equal(result.code, 1);
+});
+
+test('dry run does not claim or mark scheduled jobs successful', async () => {
+  const store = createMemoryJobStore();
+  const summary = await dispatchDueJobs({
+    now: new Date('2026-12-22T13:10:00.000Z'),
+    env: FULL_ENV,
+    store,
+    maxJobs: 2,
+    dryRun: true,
+    cutoverAt: Date.parse('2026-12-20T00:00:00.000Z'),
+    logger: { log() {}, error() {} },
+    runJob: async () => {
+      throw new Error('dry run must not execute jobs');
+    },
+  });
+  assert.equal(summary.ran, 2);
+  assert.equal(store.rows.size, 0);
+});
+
+test('failed attempts count toward the per-tick execution limit', async () => {
+  const store = createMemoryJobStore();
+  const ran = [];
+  const summary = await dispatchDueJobs({
+    now: new Date('2026-12-22T13:10:00.000Z'),
+    env: FULL_ENV,
+    store,
+    maxJobs: 2,
+    dryRun: false,
+    cutoverAt: Date.parse('2026-12-20T00:00:00.000Z'),
+    logger: { log() {}, error() {} },
+    runJob: async (job) => {
+      ran.push(job.name);
+      return { ok: false, code: 1 };
+    },
+  });
+  assert.equal(ran.length, 2);
+  assert.equal(summary.failed, 2);
+  assert.equal(summary.ran, 0);
+  assert.ok(summary.deferred > 0);
+});
+
+test('pre-cutover completed slots are reconciled and not executed again', async () => {
+  const store = createMemoryJobStore();
+  const ran = [];
+  const summary = await dispatchDueJobs({
+    now: new Date('2026-12-22T13:10:00.000Z'),
+    env: FULL_ENV,
+    store,
+    maxJobs: 8,
+    dryRun: false,
+    cutoverAt: Date.parse('2026-12-22T12:00:00.000Z'),
+    slotCompleted: async () => true,
+    logger: { log() {}, error() {} },
+    runJob: async (job) => {
+      ran.push(`${job.name}:${job.slotHour}`);
+      return { ok: true, code: 0 };
+    },
+  });
+  assert.equal(ran.some((name) => name.startsWith('article-automation:6')), false);
+  assert.equal(store.rows.get('article-automation:2026-12-22T06:00')?.status, 'success');
+  assert.equal(store.rows.get('article-automation:2026-12-22T06:00')?.detail, 'pre-cutover-complete');
+  assert.ok(summary.skipped > 0);
+});
+
+test('a missed pre-cutover slot is recovered once and then skipped', async () => {
+  const store = createMemoryJobStore();
+  const ran = [];
+  const options = {
+    now: new Date('2026-12-22T13:10:00.000Z'),
+    env: FULL_ENV,
+    store,
+    maxJobs: 1,
+    dryRun: false,
+    cutoverAt: Date.parse('2026-12-22T12:00:00.000Z'),
+    slotCompleted: async (job) => slotLedgerKey(job) !== 'article-automation:2026-12-22T06:00',
+    logger: { log() {}, error() {} },
+    runJob: async (job) => {
+      ran.push(slotLedgerKey(job));
+      return { ok: true, code: 0 };
+    },
+  };
+  const first = await dispatchDueJobs(options);
+  assert.deepEqual(ran, ['article-automation:2026-12-22T06:00']);
+  assert.equal(first.ran, 1);
+  const second = await dispatchDueJobs(options);
+  assert.equal(ran.filter((key) => key === 'article-automation:2026-12-22T06:00').length, 1);
+  assert.equal(second.ran, 1);
+  assert.notEqual(ran[1], 'article-automation:2026-12-22T06:00');
+});
+
+test('overlapping dispatchers cannot run different heavy jobs at the same time', async () => {
+  const store = createMemoryJobStore();
+  let active = 0;
+  let maxActive = 0;
+  const runJob = async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    active -= 1;
+    return { ok: true, code: 0 };
+  };
+  const shared = {
+    now: new Date('2026-12-22T13:10:00.000Z'),
+    env: FULL_ENV,
+    store,
+    maxJobs: 1,
+    dryRun: false,
+    cutoverAt: Date.parse('2026-12-20T00:00:00.000Z'),
+    logger: { log() {}, error() {} },
+    runJob,
+  };
+  const [first, second] = await Promise.all([
+    dispatchDueJobs(shared),
+    dispatchDueJobs(shared),
+  ]);
+  assert.equal(maxActive, 1);
+  assert.equal([first, second].filter((summary) => summary.locked).length, 1);
+  assert.equal(first.ran + second.ran, 1);
+});
+
+test('live dispatch refuses to run without an explicit cutover timestamp', async () => {
+  await assert.rejects(
+    () => dispatchDueJobs({
+      now: new Date('2026-12-22T13:10:00.000Z'),
+      env: FULL_ENV,
+      store: createMemoryJobStore(),
+      dryRun: false,
+      logger: { log() {}, error() {} },
+    }),
+    /FB_DISPATCH_CUTOVER_AT/
+  );
 });
 
 test('dispatcher catalog still covers the existing heavy schedules', () => {

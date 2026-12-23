@@ -9,6 +9,8 @@
 const crypto = require('node:crypto');
 
 const DEFAULT_STALE_MS = 4 * 60 * 60 * 1000;
+const GLOBAL_LOCK_KEY = 'dispatcher:global';
+const GLOBAL_LOCK_STALE_MS = 6 * 60 * 60 * 1000;
 
 function slotKey(jobName, when = new Date(), timeZone = 'America/New_York') {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -56,6 +58,12 @@ function createMemoryJobStore(seed = []) {
       rows.set(jobKey, next);
       return { ...next };
     },
+    async release(jobKey, owner) {
+      const current = rows.get(jobKey);
+      if (!current || current.owner !== owner) return false;
+      rows.delete(jobKey);
+      return true;
+    },
   };
 }
 
@@ -101,6 +109,17 @@ function createSupabaseJobStore(client) {
         .maybeSingle();
       if (error) throw new Error(error.message);
       return data || null;
+    },
+    async release(jobKey, owner) {
+      const { data, error } = await client
+        .from('scheduled_job_runs')
+        .delete()
+        .eq('job_key', jobKey)
+        .eq('owner', owner)
+        .select('job_key')
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return Boolean(data);
     },
   };
 }
@@ -148,11 +167,45 @@ async function finishSlot(store, key, owner, status) {
   return store.finish(key, owner, status, new Date().toISOString());
 }
 
+async function recordReconciledSuccess(store, key, { now = new Date(), detail = 'pre-cutover-complete' } = {}) {
+  if (!store || !key) return { recorded: false, reason: 'ledger_unavailable' };
+  const finishedAt = now.toISOString();
+  const inserted = await store.insertClaim({
+    job_key: key,
+    status: 'success',
+    owner: 'cutover-reconcile',
+    claimed_at: finishedAt,
+    finished_at: finishedAt,
+    detail,
+  });
+  if (!inserted.conflict) return { recorded: true, reason: 'recorded' };
+  const existing = await store.get(key);
+  if (existing?.status === 'success') return { recorded: false, reason: 'completed' };
+  return { recorded: false, reason: existing?.status || 'claim_race' };
+}
+
+async function acquireGlobalLock(store, options = {}) {
+  return claimSlot(store, GLOBAL_LOCK_KEY, {
+    ...options,
+    staleMs: options.staleMs || GLOBAL_LOCK_STALE_MS,
+  });
+}
+
+async function releaseGlobalLock(store, owner) {
+  if (!store || !owner || typeof store.release !== 'function') return false;
+  return store.release(GLOBAL_LOCK_KEY, owner);
+}
+
 module.exports = {
   DEFAULT_STALE_MS,
+  GLOBAL_LOCK_KEY,
+  GLOBAL_LOCK_STALE_MS,
   slotKey,
   createMemoryJobStore,
   createSupabaseJobStore,
   claimSlot,
   finishSlot,
+  recordReconciledSuccess,
+  acquireGlobalLock,
+  releaseGlobalLock,
 };
