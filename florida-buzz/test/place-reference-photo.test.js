@@ -11,10 +11,13 @@ const {
   findPlaceReferencePhoto,
   isBannedReferencePhoto,
   licenseLooksOk,
+  looksLikeDisneyPlacePhoto,
   looksLikePeoplePrimaryText,
   overlapScore,
+  placeHintsFromText,
   placeSearchFallbacks,
   referenceMatchesSubject,
+  reviewSaysPhotoShowsPeople,
   withReferencePrompt,
   referenceReviewQuestion,
 } = require('../lib/podcasts/placeReferencePhoto');
@@ -334,6 +337,7 @@ test('video pipeline requires verified v6 article-first stills and blocks incomp
   assert.match(source, /article_ai_as_is|useAsIs/);
   assert.match(source, /reference_is_people/);
   assert.match(source, /Do not save a people-primary photo/);
+  assert.match(source, /reviewSaysPhotoShowsPeople/);
   assert.match(source, /PODCAST_YOUTUBE_PHOTOREAL_STYLE/);
   assert.match(source, /prepareAllTopicStills/);
   assert.match(source, /stills_incomplete/);
@@ -437,31 +441,127 @@ test('snack wording in a BoardWalk prompt still uses the matching generated arti
   assert.match(ref.credit, /starting-january/);
 });
 
+function commonsFileDeps({ article, fileTitle, imageUrl }) {
+  const base = articleLookupDeps(article);
+  const photo = paddedJpeg();
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes('api.php')) {
+      const titles = new URL(href, 'https://commons.wikimedia.org').searchParams.get('titles') || '';
+      if (titles === fileTitle) {
+        return {
+          ok: true,
+          json: async () => ({
+            query: {
+              pages: {
+                1: {
+                  title: fileTitle,
+                  imageinfo: [{
+                    url: imageUrl,
+                    thumburl: imageUrl,
+                    mime: 'image/jpeg',
+                    width: 1600,
+                    height: 900,
+                    size: 120000,
+                    extmetadata: {
+                      LicenseShortName: { value: 'CC BY-SA 2.0' },
+                      Artist: { value: 'Commons Photographer' },
+                    },
+                  }],
+                },
+              },
+            },
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ query: { pages: {} } }) };
+    }
+    if (href === imageUrl) {
+      return {
+        ok: true,
+        headers: { get: (name) => (name.toLowerCase() === 'content-type' ? 'image/jpeg' : null) },
+        arrayBuffer: async () => photo.buffer.slice(photo.byteOffset, photo.byteOffset + photo.byteLength),
+      };
+    }
+    return base.fetchImpl(url);
+  };
+  return { store: base.store, supabase: base.supabase, fetchImpl };
+}
+
+test('article slug Hollywood Studios is a place hint', () => {
+  assert.match(
+    placeHintsFromText('minnie-s-holiday-dine-breakfast-at-hollywood-studios'),
+    /Hollywood Studios/i
+  );
+  assert.equal(reviewSaysPhotoShowsPeople('does not depict the character breakfast'), false);
+  assert.equal(reviewSaysPhotoShowsPeople('primary subject is a guest beside Goofy'), true);
+  assert.equal(looksLikeDisneyPlacePhoto("File:Hollywood Boulevard at Disney's Hollywood Studios by The Consortium.jpg"), true);
+  assert.equal(looksLikeDisneyPlacePhoto('File:Johannes Grenzfurthner, 2021.jpg'), false);
+});
+
 test('character story does not keep a people-primary meet-and-greet article photo', async () => {
   const slug = 'disney-character-meet-and-greet-tips-for-adults';
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'c'.repeat(32)}.jpg`;
-  const deps = articleLookupDeps({
-    title: "A Grown-Up's Guide to Meeting Disney Characters",
-    slug,
-    imageUrl,
+  const articleImage = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'c'.repeat(32)}.jpg`;
+  const placeImage = 'https://example.test/magic-kingdom.jpg';
+  const fileTitle = 'File:Cinderella Castle, Magic Kingdom Walt Disney World (2024).jpg';
+  const deps = commonsFileDeps({
+    article: {
+      title: "A Grown-Up's Guide to Meeting Disney Characters",
+      slug,
+      imageUrl: articleImage,
+    },
+    fileTitle,
+    imageUrl: placeImage,
   });
   const ref = await findPlaceReferencePhoto({
-    label: 'Meeting Disney Characters',
-    prompt: 'A quiet Magic Kingdom walkway near a character greeting location',
+    label: "A Grown-Up's Guide to Meeting Disney",
+    prompt: 'A quiet park walkway near a character greeting location',
     category: 'disney-world-news',
     episodeId: 'episode-1',
     ...deps,
   });
-  assert.equal(ref, null);
+  assert.ok(ref, 'character story should get a place photo after the greeting hero is skipped');
+  assert.equal(ref.source, 'wikimedia');
+  assert.equal(ref.subjectKind, 'place');
+  assert.equal(ref.title, fileTitle);
+  assert.equal(ref.imageUrl, placeImage);
+  assert.doesNotMatch(ref.credit, /ai-article/);
 });
 
 test('Minnie holiday dine story does not keep the guest-and-Goofy article photo', async () => {
   const slug = 'minnie-s-holiday-dine-breakfast-at-hollywood-studios';
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/src-article-${'d'.repeat(32)}.jpg`;
+  const articleImage = `https://example.supabase.co/storage/v1/object/public/article-images/src-article-${'d'.repeat(32)}.jpg`;
+  const placeImage = 'https://example.test/hollywood-boulevard.jpg';
+  const fileTitle = "File:Hollywood Boulevard at Disney's Hollywood Studios by The Consortium.jpg";
+  const deps = commonsFileDeps({
+    article: {
+      title: "Minnie's Holiday Dine Breakfast: What to Know Before Booking",
+      slug,
+      imageUrl: articleImage,
+    },
+    fileTitle,
+    imageUrl: placeImage,
+  });
+  const ref = await findPlaceReferencePhoto({
+    label: "Minnie's Holiday Dine Breakfast",
+    prompt: 'Hollywood Studios character breakfast dining room',
+    category: 'disney-world-news',
+    episodeId: 'episode-1',
+    ...deps,
+  });
+  assert.ok(ref, 'Minnie story should get a Hollywood Studios place photo');
+  assert.equal(ref.source, 'wikimedia');
+  assert.equal(ref.subjectKind, 'place');
+  assert.equal(ref.title, fileTitle);
+  assert.equal(ref.imageUrl, placeImage);
+  assert.doesNotMatch(String(ref.imageUrl), /src-article/);
+});
+
+test('people article photo is still rejected when no place photo is available', async () => {
   const deps = articleLookupDeps({
     title: "Minnie's Holiday Dine Breakfast: What to Know Before Booking",
-    slug,
-    imageUrl,
+    slug: 'minnie-s-holiday-dine-breakfast-at-hollywood-studios',
+    imageUrl: `https://example.supabase.co/storage/v1/object/public/article-images/src-article-${'e'.repeat(32)}.jpg`,
   });
   const ref = await findPlaceReferencePhoto({
     label: "Minnie's Holiday Dine Breakfast",
@@ -471,6 +571,52 @@ test('Minnie holiday dine story does not keep the guest-and-Goofy article photo'
     ...deps,
   });
   assert.equal(ref, null);
+});
+
+test('people-story label does not mark a Magic Kingdom place photo as people', async () => {
+  const placeImage = 'https://example.test/castle.jpg';
+  const fileTitle = 'File:Cinderella Castle, Magic Kingdom Walt Disney World (2024).jpg';
+  const photo = paddedJpeg();
+  const fetchImpl = async (url) => {
+    const href = String(url);
+    if (href.includes('api.php')) {
+      return {
+        ok: true,
+        json: async () => ({
+          query: {
+            pages: {
+              1: {
+                title: fileTitle,
+                imageinfo: [{
+                  url: placeImage,
+                  thumburl: placeImage,
+                  mime: 'image/jpeg',
+                  width: 1600,
+                  height: 900,
+                  size: 120000,
+                  extmetadata: { LicenseShortName: { value: 'CC BY-SA 2.0' }, Artist: { value: 'Commons Photographer' } },
+                }],
+              },
+            },
+          },
+        }),
+      };
+    }
+    return {
+      ok: true,
+      headers: { get: (name) => (name.toLowerCase() === 'content-type' ? 'image/jpeg' : null) },
+      arrayBuffer: async () => photo.buffer.slice(photo.byteOffset, photo.byteOffset + photo.byteLength),
+    };
+  };
+  const ref = await findPlaceReferencePhoto({
+    label: 'Meeting Disney Characters',
+    prompt: 'Magic Kingdom walkway near a character greeting',
+    category: 'disney-world-news',
+    fetchImpl,
+  });
+  assert.ok(ref);
+  assert.equal(ref.subjectKind, 'place');
+  assert.equal(ref.title, fileTitle);
 });
 
 test('specific gingerbread subject does not keep an unrelated BoardWalk article photo', async () => {
@@ -494,7 +640,7 @@ test('placeReferencePhoto prefers article heroes before Wikimedia', () => {
   const source = fs.readFileSync(path.join(__dirname, '../lib/podcasts/placeReferencePhoto.js'), 'utf8');
   const fnStart = source.indexOf('async function findPlaceReferencePhoto');
   assert.ok(fnStart > 0);
-  const body = source.slice(fnStart, fnStart + 2500);
+  const body = source.slice(fnStart, source.indexOf('\nfunction withReferencePrompt', fnStart));
   const articleIdx = body.indexOf('findArticleHeroReference({');
   const wikiIdx = body.indexOf('searchWikimediaPlacePhoto');
   assert.ok(articleIdx > 0 && wikiIdx > articleIdx, 'article lookup should run before Wikimedia search in findPlaceReferencePhoto');
