@@ -385,8 +385,13 @@ function assertLicensedStillReplacement({
 
 function shouldReuseExistingStill(previous, { force = false } = {}) {
   if (force || !previous) return false;
-  if (previous.public_url && (previous.status === 'approved' || previous.status === 'ready')) {
+  // Approved stills stay on the board even when a sibling is rebuilt.
+  if (previous.public_url && previous.status === 'approved') {
     return true;
+  }
+  if (previous.public_url && previous.status === 'ready') {
+    const { stillLooksReusable } = require('./podcasts/stillImageGate');
+    return stillLooksReusable(previous, { force });
   }
   if (
     previous.status === 'failed'

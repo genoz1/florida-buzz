@@ -17,7 +17,7 @@ const REJECT_TITLE =
 
 /** Article heroes that are people/panels — never use these as place templates. */
 const PEOPLE_PRIMARY =
-  /\b(panel|panels|interview|speaker|speakers|host|hosts|portrait|portraits|keynote|moderator|audience seated|talk show|gold theater guests?)\b/i;
+  /\b(panel|panels|interview|speaker|speakers|host|hosts|portrait|portraits|keynote|moderator|audience seated|talk show|gold theater guests?|posing|selfie|thumbs[- ]up|unknown guest|random guest|guest posing)\b/i;
 
 const LICENSE_OK =
   /public domain|cc0|cc[- ]?by|creative commons attribution|pdm|pd[- ]old|no rights reserved/i;
@@ -118,7 +118,7 @@ const CURATED_COMMONS_FILES = [
  * Main Street / castle / Spaceship Earth stock photos.
  */
 const SPECIFIC_SUBJECT_RE =
-  /\b(gingerbread(?:\s+\w+){0,3}|spirit\s+jersey(?:es)?|holiday\s+sweater|merchandise\s+display|retail\s+display|dessert\s+display|food\s+display|popcorn\s+bucket|sipper|ear\s+headband|mickey\s+ears|plush|ornament|treat|cupcake|cookie|bakery|concession|snack|menu\s+item|limited[- ]edition|souvenir|gift\s+shop\s+display|remy'?s?|ratatouille|france\s+pavilion|dining\s*plan|ticket\s+projection|premier\s+pass|blizzard\s+beach|ride\s+props?|closure|closures|big\s+thunder|haunted\s+mansion)\b/i;
+  /\b(gingerbread(?:\s+\w+){0,3}|spirit\s+jersey(?:es)?|holiday\s+sweater|merchandise\s+display|retail\s+display|dessert\s+display|food\s+display|popcorn\s+bucket|sipper|ear\s+headband|mickey\s+ears|plush|ornament|treat|cupcake|cookie|bakery|concession|snack|menu\s+item|limited[- ]edition|souvenir|gift\s+shop\s+display|remy'?s?|ratatouille|france\s+pavilion|dining\s*plan|ticket\s+projection|premier\s+pass|blizzard\s+beach|ride\s+props?|closure|closures|big\s+thunder|haunted\s+mansion|holiday\s+dine|character\s+(?:breakfast|dine|dining)|restaurant|buffet|lounge|hurly-?burly|meet-and-greet|character\s+greeting)\b/i;
 
 const GENERIC_LANDMARK_RE =
   /\b(main street|cinderella castle|railroad|train station|spaceship earth|magic kingdom entrance|park exterior|tomorrowland)\b/i;
@@ -182,6 +182,15 @@ function extractSpecificSubject(...parts) {
   }
   if (/\b(closure|closures|closed|refurbishment)\b/i.test(text) && /\bmagic kingdom\b/i.test(text)) {
     return 'Magic Kingdom attraction entrance facade closed for refurbishment';
+  }
+  if (/\b(holiday\s+dine|character\s+(?:breakfast|dine|dining)|hollywood\s*&\s*vine)\b/i.test(text)) {
+    return 'Hollywood and Vine restaurant holiday character breakfast buffet decorations';
+  }
+  if (/\bhurly-?burly\b/i.test(text)) {
+    return "Hurly-Burly lounge at Disney's BoardWalk evening entrance and interior";
+  }
+  if (/\b(meet-and-greet|character\s+greeting|meeting disney characters|adult character)\b/i.test(text)) {
+    return 'Disney park character meet-and-greet location and queue setting';
   }
 
   const match = text.match(
@@ -329,6 +338,17 @@ function referenceMatchesSubject(reference, { label = '', prompt = '', direction
   }
 
   if (!specific) return true;
+
+  const venueStory = /\b(dine|dining|restaurant|buffet|lounge|hurly-?burly|breakfast)\b/i.test(`${specific} ${storyText}`);
+  if (venueStory) {
+    const venueTokens = normalizeMatchText(specific).split(' ').filter((word) => (
+      word.length > 3
+      && /^(vine|dine|dining|restaurant|buffet|lounge|hurly|burly|breakfast|holiday)$/.test(word)
+    ));
+    if (venueTokens.length && !venueTokens.some((token) => hayNorm.includes(token))) {
+      return false;
+    }
+  }
 
   const score = overlapScore(specific, hay);
   if (score >= 0.2) return true;
@@ -643,8 +663,8 @@ async function findArticleHeroReference({
       return {
         source: 'florida_buzz_article',
         imageOrigin,
-        useAsIs: imageOrigin === 'generated',
-        subjectKind: 'place',
+        useAsIs: false,
+        subjectKind: looksLikePeoplePrimaryText(title, slug, label) ? 'people' : 'place',
         query: label,
         title,
         pageUrl: row.source.url || null,
@@ -681,7 +701,13 @@ async function findPlaceReferencePhoto({
       );
       return null;
     }
-    return { ...ref, subjectKind: 'place', imageOrigin: ref.imageOrigin || 'sourced', useAsIs: Boolean(ref.useAsIs) };
+    const people = ref.subjectKind === 'people' || looksLikePeoplePrimaryText(ref.title, ref.query, ref.credit);
+    return {
+      ...ref,
+      subjectKind: people ? 'people' : 'place',
+      imageOrigin: ref.imageOrigin || 'sourced',
+      useAsIs: false,
+    };
   };
 
   // Article heroes first (skip when admin directs a different place/subject).
@@ -746,28 +772,23 @@ function withReferencePrompt(prompt, reference) {
   return `${body}\n\n${lock}`;
 }
 
-function referenceReviewQuestion({ label = '', category = '', reference = null } = {}) {
+function referenceReviewQuestion({ label = '', category = '', reference = null, narration = '' } = {}) {
   const base =
     `Podcast story title: ${String(label).slice(0, 180)}\n` +
-    `Category: ${String(category || '').slice(0, 80)}\n`;
+    `Category: ${String(category || '').slice(0, 80)}\n` +
+    (narration ? `Narration segment: ${String(narration).slice(0, 280)}\n` : '');
   if (!reference) {
     return (
       `${base}` +
-      'FAIL this still — podcast YouTube stills require a real place-photo template. ' +
-      'Is this still somehow an accurate single-place Walt Disney World view with no yellow cast and no people-primary subject?'
-    );
-  }
-  if (reference.useAsIs) {
-    return (
-      `${base}` +
-      `Florida Buzz AI article hero used as-is (${String(reference.title || '').slice(0, 120)}).\n` +
-      'Does this still (1) show the story place/product, (2) avoid yellow/sepia grading, and (3) keep place/product as subject not random people?'
+      'PASS only if this original generated still clearly depicts the specific story subject, ' +
+      'looks photorealistic, is not blank, and does not make an unknown guest the central subject.'
     );
   }
   return (
     `${base}` +
-    `A real place reference photo was used (${reference.source}: ${String(reference.title || '').slice(0, 120)}).\n` +
-    'Does this still (1) keep that real place layout and tight primary subject, (2) avoid yellow/sepia grading, (3) keep the place/product as subject not random people, ' +
+    `A reference photograph informed generation (${reference.source}: ${String(reference.title || '').slice(0, 120)}). ` +
+    'The published still must be a newly generated image, not the reference photograph itself.\n' +
+    'Does this still (1) depict the specific story subject, (2) avoid yellow/sepia grading, (3) keep the place/product/venue as subject rather than an unknown guest, ' +
     'and (4) look photorealistic (photograph-like, not illustration)?'
   );
 }

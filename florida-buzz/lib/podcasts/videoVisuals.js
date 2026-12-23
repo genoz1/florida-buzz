@@ -92,9 +92,30 @@ function isWeakGenericDirection(direction = '') {
  * Story-specific subjects (gingerbread giraffe, etc.) beat weak generic park directions.
  * Concrete admin direction that names the subject still wins.
  */
-function buildSpecificSubjectPrompt({ label = '', category = '', direction = '', prompt = '' } = {}) {
+function storyVisualFocus({ label = '', category = '', prompt = '', narration = '' } = {}) {
+  const hay = `${label} ${category} ${prompt} ${narration}`.toLowerCase();
+  if (/\b(dine|dining|breakfast|restaurant|buffet|hollywood\s*&\s*vine)\b/.test(hay)) {
+    return 'the actual restaurant interior or entrance, the meal or buffet being discussed, and any holiday decorations for that dining event';
+  }
+  if (/\b(lounge|hurly-?burly|midnight closing|live[- ]music)\b/.test(hay)) {
+    return 'the actual named lounge or entertainment venue, including its entrance, interior, or evening BoardWalk setting';
+  }
+  if (/\b(meet(?:ing)?|greet(?:ing)?|character greeting|meet-and-greet)\b/.test(hay)) {
+    return 'the real character meet-and-greet location or queue setting at the park';
+  }
+  return '';
+}
+
+function buildSpecificSubjectPrompt({
+  label = '',
+  category = '',
+  direction = '',
+  prompt = '',
+  narration = '',
+} = {}) {
   const note = String(direction || '').replace(/\s+/g, ' ').trim();
   const story = String(label || '').replace(/\s+/g, ' ').trim();
+  const spoken = String(narration || '').replace(/\s+/g, ' ').trim();
   const labelSubject = storySubject(label, category);
   const weakNote = isWeakGenericDirection(note);
   // Prefer the story's specific product/display when the typed direction is a vague MK Christmas postcard.
@@ -102,16 +123,20 @@ function buildSpecificSubjectPrompt({ label = '', category = '', direction = '',
     || labelSubject
     || String(prompt || '').replace(/\s+/g, ' ').trim()
     || 'the exact Walt Disney World subject from this Florida Buzz story';
+  const focus = storyVisualFocus({ label, category, prompt, narration: spoken });
   const banGeneric =
     'Do NOT show Cinderella Castle, Magic Kingdom Main Street railroad/train station, Spaceship Earth, '
     + 'or any unrelated park icon unless that exact landmark is the story subject. '
-    + 'No generic Christmas Magic Kingdom postcard when the story is a specific display, product, food, merchandise, attraction, or offer. '
+    + 'No generic Christmas Magic Kingdom postcard when the story is a specific display, product, food, merchandise, attraction, restaurant, venue, or offer. '
     + 'If the subject is Remy / Ratatouille / France pavilion props, show THAT queue/ride — never Spaceship Earth. '
-    + 'If the subject is Dining Plan, show a Disney restaurant dining scene — never Main Street train station. '
-    + 'If the subject is a gingerbread giraffe or similar holiday display/product, show THAT display/product as the hero.';
+    + 'If the subject is Dining Plan or a named restaurant meal, show that restaurant and food — never Main Street train station. '
+    + 'If the subject is a gingerbread giraffe or similar holiday display/product, show THAT display/product as the hero. '
+    + 'Do not make an unknown or random guest the central subject. Incidental background visitors are acceptable when they are not the hero.';
   const body =
     `Photorealistic editorial travel photograph whose hero subject is exactly: ${subject}. `
     + (story ? `Florida Buzz story title: "${story}". ` : '')
+    + (spoken ? `Narration segment being illustrated: "${spoken.slice(0, 420)}". Depict the specific subject discussed in this segment. ` : '')
+    + (focus ? `Required visual focus: ${focus}. ` : '')
     + (!weakNote && note && note !== subject ? `Admin refinement: ${note}. ` : '')
     + 'Show that ONE real subject clearly filling a 16:9 frame at its authentic Walt Disney World setting. '
     + 'Natural daylight, neutral white balance, no yellow/sepia wash. No readable text. '
@@ -169,12 +194,13 @@ function broadenVisualPrompt(prompt, { label = '', category = '', level = 1, rej
 }
 
 /** Stricter visual review for podcast YouTube stills (place honesty matters on-screen). */
-const PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS = `Review this Florida Buzz podcast YouTube still (photorealistic AI restyle of a real place photo, Florida Buzz article hero used as-is, or the real place photo itself).
+const PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS = `Review this Florida Buzz podcast YouTube still. It must be an original photorealistic image generated for this story and narration segment.
 PASS only when ALL are true:
-1) Subject is the story PLACE or product (architecture, attraction, merchandise display) — NOT a portrait/panel of unknown people as the hero.
-2) Geography matches a real Walt Disney World view — no invented mashups.
+1) Subject is the specific attraction, event, restaurant, merchandise, food, venue, or place named by the story — NOT a portrait of an unknown guest, panelist, or random visitor as the hero.
+2) Geography matches a real Walt Disney World view — no invented mashups, and no generic park postcard standing in for a more specific subject.
 3) Looks photorealistic (real photograph or photograph-like), with natural daylight and cool/neutral whites — NOT yellow/amber/sepia vintage wash, NOT cartoon/illustration stylization.
-4) When a reference photo was used, layout and primary subject follow that photo tightly (no invented ticket gates, buildings, or landmarks; no subject swap).
+4) Composition is a clear 16:9 story still: the named subject is visible and not cropped into an empty or unrelated frame.
+5) When a reference photo informed generation, the result still depicts the story subject; the reference is not itself the published still.
 Hard rejects:
 - Magic Kingdom ticket/tapstile machines on Main Street with Cinderella Castle behind them (gates are at the entrance before the railroad bridge)
 - BoardWalk with cars/buses/asphalt in front of the buildings
@@ -182,8 +208,10 @@ Hard rejects:
 - Contemporary monorail only around the hotel instead of through the A-frame
 - Spaceship Earth mashed into Magic Kingdom / Contemporary views
 - Yellow/golden-hour/sepia cast over the whole frame
-- Talk-show / D23 panel guests / two random people as the primary subject when the story is about a place or product
-- Blank title cards, empty scenes, or no credible story connection
+- An unknown guest posing with a character, or any random person, as the central subject when the story is about a restaurant, attraction, event, merchandise, or venue
+- Talk-show / D23 panel guests / two random people as the primary subject
+- Blank, empty, nearly uniform, title-card, or undecodable frames
+- An existing article photograph, stock photograph, or unverified reference photograph used as the still
 List only high-confidence visible defects. On acceptance return no issues and an empty correction.`;
 
 module.exports = {
@@ -196,5 +224,6 @@ module.exports = {
   isWeakGenericDirection,
   placeAccuracyRules,
   storySubject,
+  storyVisualFocus,
   withPodcastYoutubeStyle,
 };

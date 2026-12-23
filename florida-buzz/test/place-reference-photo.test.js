@@ -111,9 +111,9 @@ test('referenceReviewQuestion mentions reference source when present', () => {
     label: 'BoardWalk',
     reference: { source: 'florida_buzz_article', title: 'BoardWalk Inn', useAsIs: true },
   });
-  assert.match(asIs, /as-is/i);
+  assert.match(asIs, /newly generated|reference photograph/i);
   const bare = referenceReviewQuestion({ label: 'BoardWalk' });
-  assert.match(bare, /place-photo template|no yellow cast/i);
+  assert.match(bare, /original generated still|specific story subject/i);
 });
 
 test('findPlaceReferencePhoto returns Wikimedia candidate via injected fetch', async () => {
@@ -314,9 +314,12 @@ test('video pipeline requires verified v6 article-first stills and blocks incomp
   assert.match(source, /findPlaceReferencePhoto/);
   assert.match(source, /editImageFromReference/);
   assert.match(source, /tryGenerateSpecificSubjectStill|ai_specific_subject/);
-  assert.match(source, /forceGenerateSubjectStill|mustProduce|ai_specific_subject_forced/);
+  assert.match(source, /tryGenerateSpecificSubjectStill|ai_specific_subject/);
   assert.match(source, /buildSpecificSubjectPrompt/);
-  assert.match(source, /article_ai_as_is|useAsIs/);
+  assert.match(source, /inspectStillBuffer/);
+  assert.doesNotMatch(source, /article_ai_as_is/);
+  assert.doesNotMatch(source, /reference_photo_unverified/);
+  assert.doesNotMatch(source, /forceGenerateSubjectStill/);
   assert.match(source, /PODCAST_YOUTUBE_PHOTOREAL_STYLE/);
   assert.match(source, /prepareAllTopicStills/);
   assert.match(source, /stills_incomplete/);
@@ -356,7 +359,7 @@ test('placeReferencePhoto prefers article heroes before Wikimedia', () => {
   const articleIdx = body.indexOf('findArticleHeroReference({');
   const wikiIdx = body.indexOf('searchWikimediaPlacePhoto');
   assert.ok(articleIdx > 0 && wikiIdx > articleIdx, 'article lookup should run before Wikimedia search in findPlaceReferencePhoto');
-  assert.match(source, /useAsIs/);
+  assert.match(source, /useAsIs: false/);
   assert.match(source, /articleImageOrigin/);
   assert.match(source, /looksLikePeoplePrimaryText/);
 });
