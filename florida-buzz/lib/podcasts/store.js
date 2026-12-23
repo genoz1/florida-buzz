@@ -107,6 +107,16 @@ function createSupabaseStore(client) {
       );
       return (rows || []).map(enrichEpisodeReleaseSlots);
     },
+    async listEpisodesForRecovery(showId) {
+      const rows = await checked(
+        client
+          .from('podcast_episodes')
+          .select('id, show_id, slug, title, status, updated_at, outline_json, generation_run_id')
+          .eq('show_id', showId)
+          .order('updated_at', { ascending: false })
+      );
+      return (rows || []).map(enrichEpisodeReleaseSlots);
+    },
     async getEpisode(showSlug, episodeSlug) {
       const show = await this.getShow(showSlug);
       if (!show) return null;

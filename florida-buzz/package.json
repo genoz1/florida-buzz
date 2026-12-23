@@ -47,7 +47,10 @@
     "podcast:weekly:force": "FORCE=true node scripts/podcast-weekly-draft.js",
     "podcast:weekly:dry": "DRY_RUN=true node scripts/podcast-weekly-draft.js",
     "podcast:youtube-recover": "node scripts/podcast-youtube-recover.js",
-    "podcast:youtube-recover:run": "node scripts/podcast-youtube-recover.js --recover"
+    "podcast:youtube-recover:run": "node scripts/podcast-youtube-recover.js --recover",
+    "job:run": "node scripts/run-job.js",
+    "job:dispatch": "node scripts/job-dispatcher.js",
+    "job:dispatch:dry": "DRY_RUN=true node scripts/job-dispatcher.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

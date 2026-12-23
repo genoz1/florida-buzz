@@ -67,9 +67,9 @@ async function recoverStuckPodcastWork(store, {
   }
 
   const show = typeof store.getShow === 'function' ? await store.getShow(showSlug) : null;
-  const episodes = show && typeof store.listEpisodes === 'function'
-    ? await store.listEpisodes(show.id)
-    : [];
+  const episodes = show && typeof store.listEpisodesForRecovery === 'function'
+    ? await store.listEpisodesForRecovery(show.id)
+    : (show && typeof store.listEpisodes === 'function' ? await store.listEpisodes(show.id) : []);
   for (const episode of episodes) {
     if (recoverAudio && episode.status === 'generating_audio') {
       const updatedMs = Date.parse(episode.updated_at || '') || 0;

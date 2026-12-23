@@ -100,7 +100,8 @@ function ffprobeBin() {
 }
 
 function runFfmpeg(args) {
-  const result = spawnSync(ffmpegBin(), args, {
+  const threads = String(process.env.FFMPEG_THREADS || '1');
+  const result = spawnSync(ffmpegBin(), ['-threads', threads, '-filter_threads', threads, ...args], {
     encoding: 'utf8',
     maxBuffer: 30 * 1024 * 1024,
   });

@@ -68,7 +68,8 @@ function mount(app, env = process.env) {
   }
   // Recovery must run without somebody opening the admin dashboard. Only interrupted
   // builds are retried; image approval remains a required manual gate.
-  if (runtime.cfg.youtubeEnabled) {
+  // On FB_PROCESS_ROLE=web, recover board state but do not spawn ffmpeg here.
+  if (runtime.cfg.youtubeEnabled && process.env.FB_PROCESS_ROLE !== 'jobs') {
     let recovering = false;
     const recoverVideos = async () => {
       if (recovering) return;
@@ -86,7 +87,8 @@ function mount(app, env = process.env) {
         recovering = false;
       }
     };
-    const recoveryTimer = setInterval(recoverVideos, 60000);
+    const recoveryMs = Number(process.env.PODCASTS_YOUTUBE_RECOVERY_MS || 60000);
+    const recoveryTimer = setInterval(recoverVideos, Number.isFinite(recoveryMs) && recoveryMs >= 30000 ? recoveryMs : 60000);
     recoveryTimer.unref?.();
     void recoverVideos();
   }

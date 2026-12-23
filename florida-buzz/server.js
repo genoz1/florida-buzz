@@ -5,6 +5,14 @@ const cron = require('node-cron');
 const { logNotFound } = require('./lib/notFoundLog');
 const { createScheduledRunner } = require('./lib/scheduledRun');
 const { getScheduleFlags, parseBuzzFacebookSlots, FACEBOOK_FEED_DRAIN_CRONS } = require('./lib/scheduleConfig');
+const {
+  processRole,
+  runsLightSchedules,
+  runsHeavySchedules,
+} = require('./lib/processRole');
+const { startResourceMonitor } = require('./lib/resourceMonitor');
+
+if (!process.env.FFMPEG_THREADS) process.env.FFMPEG_THREADS = '1';
 
 const { createCanonicalHostRedirect } = require('./lib/canonicalHost');
 
@@ -124,8 +132,9 @@ app.use((req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`The Florida Buzz running on port ${PORT}`);
-  checkAndResumeImageReprocessing();
+  console.log(`The Florida Buzz running on port ${PORT} (role=${processRole()})`);
+  startResourceMonitor({ label: `web:${processRole()}` });
+  if (runsHeavySchedules()) checkAndResumeImageReprocessing();
 });
 
 // Checks on every boot whether the image reprocessing job still has real work
@@ -163,12 +172,14 @@ const scheduleFlags = getScheduleFlags(process.env);
 // Adjust the cron schedule once you've confirmed costs/volume feel right.
 // AI schedules are fail-closed: both the explicit production gate and the
 // provider credentials must be present. An API key by itself never starts them.
-if (scheduleFlags.articleAutomation) {
+if (scheduleFlags.articleAutomation && runsHeavySchedules()) {
   cron.schedule('0 6,11,15,19 * * *', () => {
     console.log('Running scheduled automation...');
-    runScheduledCommand('article automation', 'node scripts/automate.js');
+    runScheduledCommand('article automation', 'node scripts/automate.js', { heavy: true });
   }, { timezone: 'America/New_York' });
   console.log('Automation scheduled: 6am, 11am, 3pm, 7pm daily (Eastern time).');
+} else if (scheduleFlags.articleAutomation) {
+  console.log('Automation NOT scheduled on this process — FB_PROCESS_ROLE=web leaves heavy jobs to the dispatcher.');
 } else {
   console.log('Automation NOT scheduled — AI_CONTENT_SCHEDULES_ENABLED must be true and OPENAI_API_KEY must be set.');
 }
@@ -178,12 +189,14 @@ if (scheduleFlags.articleAutomation) {
 // keep getting fresh reference content alongside the news items. Spaced away
 // from the article automation and promo post times above. Disabled until
 // OPENAI_API_KEY is set.
-if (scheduleFlags.evergreenGuides) {
+if (scheduleFlags.evergreenGuides && runsHeavySchedules()) {
   cron.schedule('45 7,12,17,22 * * *', () => {
     console.log('Running scheduled evergreen guide generation...');
-    runScheduledCommand('evergreen guide generation', 'node scripts/generate-guide.js');
+    runScheduledCommand('evergreen guide generation', 'node scripts/generate-guide.js', { heavy: true });
   }, { timezone: 'America/New_York' });
   console.log('Evergreen guide generation scheduled: 7:45am, 12:45pm, 5:45pm, and 10:45pm daily (Eastern time).');
+} else if (scheduleFlags.evergreenGuides) {
+  console.log('Evergreen guide generation NOT scheduled on this process — FB_PROCESS_ROLE=web leaves heavy jobs to the dispatcher.');
 } else {
   console.log('Evergreen guide generation NOT scheduled — AI_CONTENT_SCHEDULES_ENABLED must be true and OPENAI_API_KEY must be set.');
 }
@@ -192,7 +205,7 @@ if (scheduleFlags.evergreenGuides) {
 // NOTE: daily sending is currently blocked upstream by the Wix-to-Cloudflare
 // domain transfer needed for MX records / Resend domain verification — this
 // schedule is set correctly now so it's already right once that unblocks.
-if (scheduleFlags.newsletter) {
+if (scheduleFlags.newsletter && runsLightSchedules()) {
   cron.schedule('0 8 * * *', () => {
     console.log('Running scheduled newsletter send...');
     runScheduledCommand('newsletter send', 'node scripts/newsletter.js');
@@ -211,7 +224,7 @@ if (scheduleFlags.newsletter) {
 // Promo posts (brand / newsletter / guide) to Facebook + Instagram + Threads +
 // Pinterest. Midday slot added so non-Facebook channels get an extra beat.
 // Disabled until FB_PAGE_ID and FB_PAGE_ACCESS_TOKEN are set.
-if (scheduleFlags.standardPromo) {
+if (scheduleFlags.standardPromo && runsLightSchedules()) {
   cron.schedule('0 9,13,20 * * *', () => {
     console.log('Running scheduled promo post...');
     runScheduledCommand('standard promo post', 'node scripts/promo-post.js');
@@ -227,7 +240,7 @@ if (scheduleFlags.standardPromo) {
 // itself checks which day it is; the cron day-of-week filter here is a second
 // layer so it doesn't even fire on other days). Disabled until FB_PAGE_ID and
 // FB_PAGE_ACCESS_TOKEN are set.
-if (scheduleFlags.cityRoundups) {
+if (scheduleFlags.cityRoundups && runsLightSchedules()) {
   cron.schedule('0 10 * * 1,5', () => {
     console.log('Running scheduled city roundup...');
     runScheduledCommand('city roundup', 'node scripts/city-roundup.js');
@@ -243,7 +256,7 @@ if (scheduleFlags.cityRoundups) {
 // Page is still small; scale this up later only if it's clearly working.
 // Spaced away from every other scheduled post above. Disabled until
 // OPENAI_API_KEY, FB_PAGE_ID, and FB_PAGE_ACCESS_TOKEN are set.
-if (scheduleFlags.engagementPosts) {
+if (scheduleFlags.engagementPosts && runsLightSchedules()) {
   cron.schedule('30 13 * * *', () => {
     console.log('Running scheduled engagement post...');
     runScheduledCommand('engagement post', 'node scripts/engagement-post.js');
@@ -259,7 +272,7 @@ if (scheduleFlags.engagementPosts) {
 // in scripts/buzz-board-social.js.
 // Optional cadence knob: BUZZ_FACEBOOK_SLOTS=morning,afternoon,evening (default)
 // e.g. BUZZ_FACEBOOK_SLOTS=morning,evening to post twice/day only.
-if (scheduleFlags.buzzBoardSocial) {
+if (scheduleFlags.buzzBoardSocial && runsLightSchedules()) {
   const facebookBuzzSlots = parseBuzzFacebookSlots(process.env.BUZZ_FACEBOOK_SLOTS);
   for (const entry of facebookBuzzSlots) {
     cron.schedule(entry.cron, () => {
@@ -290,12 +303,13 @@ if (scheduleFlags.buzzBoardSocial) {
 // hours. Technical review failures keep and re-review the same stored
 // candidate; they do not purchase another generation. The queue survives
 // deploys and provider outages.
-if (scheduleFlags.imageRepair) {
+if (scheduleFlags.imageRepair && runsHeavySchedules()) {
   cron.schedule('30 2,6,10,14,18,22 * * *', () => {
     console.log('Running bounded article image repair batch...');
     runScheduledCommand(
       'article image repair',
-      'APPLY_IMAGE_REPAIR=true PRODUCTION_IMAGE_REPAIR_APPROVED=true VERIFY_IMAGE_BYTES=false node scripts/repair-article-images.js'
+      'APPLY_IMAGE_REPAIR=true PRODUCTION_IMAGE_REPAIR_APPROVED=true VERIFY_IMAGE_BYTES=false node scripts/repair-article-images.js',
+      { heavy: true }
     );
   }, { timezone: 'America/New_York' });
   console.log('Article image repair scheduled: 2:30am / 6:30am / 10:30am / 2:30pm / 6:30pm / 10:30pm Eastern, bounded by IMAGE_REPAIR_GENERATION_LIMIT.');
@@ -305,7 +319,7 @@ if (scheduleFlags.imageRepair) {
 
 // Low-frequency reconciliation complements the signed Meta Page webhook and
 // recovers missed comment edits/removals without continuously polling Meta.
-if (scheduleFlags.facebookBuzzCommentSync) {
+if (scheduleFlags.facebookBuzzCommentSync && runsLightSchedules()) {
   cron.schedule('20 */6 * * *', () => {
     console.log('Running scheduled Facebook Buzz comment reconciliation...');
     runScheduledCommand('Facebook Buzz comment reconciliation', 'node scripts/sync-facebook-buzz-comments.js');
@@ -319,7 +333,7 @@ if (scheduleFlags.facebookBuzzCommentSync) {
 // posts logged without a site/story URL. Daily digest at 8:15am ET, plus an
 // issues-only sweep every 4 hours so problems do not sit unnoticed all day.
 // Disabled until RESEND_API_KEY and ALERT_EMAIL_TO are set.
-if (scheduleFlags.postHealthCheck) {
+if (scheduleFlags.postHealthCheck && runsLightSchedules()) {
   cron.schedule('15 8 * * *', () => {
     console.log('Running scheduled publishing self-check (daily digest)...');
     runScheduledCommand('post health check', 'node scripts/post-health-check.js');
@@ -347,13 +361,14 @@ if (scheduleFlags.postHealthCheck) {
 // routes/main.js. Disabled until OPENAI_API_KEY is set.
 const DINING_DIRECTORY_PARKS = ['magic-kingdom', 'epcot', 'hollywood-studios', 'animal-kingdom', 'resorts'];
 
-if (scheduleFlags.diningDirectoryResearch) {
+if (scheduleFlags.diningDirectoryResearch && runsHeavySchedules()) {
   cron.schedule('0 5 1 * *', () => {
     DINING_DIRECTORY_PARKS.forEach((park) => {
       console.log(`Running scheduled dining directory refresh for ${park}...`);
       runScheduledCommand(
         `dining directory refresh: ${park}`,
-        `PARK=${park} node scripts/generate-dining-directory.js`
+        `PARK=${park} node scripts/generate-dining-directory.js`,
+        { heavy: true }
       );
     });
   }, { timezone: 'America/New_York' });
@@ -368,7 +383,7 @@ if (scheduleFlags.diningDirectoryResearch) {
 // scripts/promo-feature-post.js). Spaced well away from every other
 // scheduled post above. Disabled until OPENAI_API_KEY,
 // FB_PAGE_ID, and FB_PAGE_ACCESS_TOKEN are all set.
-if (scheduleFlags.featurePromoCaptions) {
+if (scheduleFlags.featurePromoCaptions && runsLightSchedules()) {
   cron.schedule('30 12 * * *', () => {
     console.log('Running scheduled wait-times promo post...');
     runScheduledCommand('wait-times feature promo', 'TOPIC=wait-times node scripts/promo-feature-post.js');
@@ -389,12 +404,12 @@ if (scheduleFlags.featurePromoCaptions) {
 // "Enable weekly draft generation" toggle. Audio still requires
 // PODCASTS_GENERATION_ENABLED=true (keep false until tested).
 const podcastsCfg = require('./lib/podcasts').config(process.env);
-if (podcastsCfg.enabled && podcastsCfg.weeklyCron) {
+if (podcastsCfg.enabled && podcastsCfg.weeklyCron && runsHeavySchedules()) {
   cron.schedule(
     '*/15 * * * *',
     () => {
       console.log('Checking Florida Buzz podcast weekly draft schedule...');
-      runScheduledCommand('podcast weekly draft', 'node scripts/podcast-weekly-draft.js');
+      runScheduledCommand('podcast weekly draft', 'node scripts/podcast-weekly-draft.js', { heavy: true });
     },
     { timezone: 'America/New_York' }
   );
@@ -408,7 +423,7 @@ if (podcastsCfg.enabled && podcastsCfg.weeklyCron) {
 // Twice-daily park Reels: 10:30am tip/guide + 7:00pm Disney news.
 // Cron on when FB_PARK_REEL_ENABLED=true (+ FB + Supabase). Actual Meta publish
 // also needs FB_PARK_REEL_PUBLISH=true (otherwise the job only renders).
-if (scheduleFlags.facebookParkReel) {
+if (scheduleFlags.facebookParkReel && runsHeavySchedules()) {
   const {
     PARK_REEL_MODE_DISNEY_NEWS,
     PARK_REEL_MODE_TIP,
@@ -435,7 +450,7 @@ if (scheduleFlags.facebookParkReel) {
         `Running Facebook park Reel catch-up (${reason}) — missed ${decision.label || 'slot'}`
         + ` mode=${mode} (posted ${decision.posted}/${decision.expected} today ET)...`
       );
-      runScheduledCommand('facebook park reel', parkReelCommand(mode));
+      runScheduledCommand('facebook park reel', parkReelCommand(mode), { heavy: true });
     } catch (err) {
       console.error(`Facebook park Reel catch-up failed (${reason}):`, err.message || err);
     }
@@ -444,13 +459,13 @@ if (scheduleFlags.facebookParkReel) {
   // 10:30am Eastern — theme-park tip / guide Reel.
   cron.schedule('30 10 * * *', () => {
     console.log('Running scheduled Facebook park Reel (10:30am ET tip)...');
-    runScheduledCommand('facebook park reel', parkReelCommand(PARK_REEL_MODE_TIP));
+    runScheduledCommand('facebook park reel', parkReelCommand(PARK_REEL_MODE_TIP), { heavy: true });
   }, { timezone: 'America/New_York' });
 
   // 7:00pm Eastern — Disney news Reel.
   cron.schedule('0 19 * * *', () => {
     console.log('Running scheduled Facebook park Reel (7:00pm ET Disney news)...');
-    runScheduledCommand('facebook park reel', parkReelCommand(PARK_REEL_MODE_DISNEY_NEWS));
+    runScheduledCommand('facebook park reel', parkReelCommand(PARK_REEL_MODE_DISNEY_NEWS), { heavy: true });
   }, { timezone: 'America/New_York' });
 
   // Safety nets if a cron tick missed a slot (morning → 2pm, evening → 8pm).
@@ -482,7 +497,7 @@ if (scheduleFlags.facebookParkReel) {
 // Article automate (4×/day) and guides (4×/day) also drain when they run;
 // this grid keeps spaced posting moving between those runs.
 // Spacing enforced by FB_MIN_HOURS_BETWEEN_POSTS (default 0.25h / 15 min).
-if (scheduleFlags.facebookFeedDrain) {
+if (scheduleFlags.facebookFeedDrain && runsLightSchedules()) {
   for (const entry of FACEBOOK_FEED_DRAIN_CRONS) {
     cron.schedule(entry.cron, () => {
       console.log(`Running scheduled Facebook feed drain (${entry.label})...`);
@@ -500,7 +515,7 @@ if (scheduleFlags.facebookFeedDrain) {
 // Extra Instagram / Threads / Pinterest posts from recent photo articles.
 // Spaced through the day; one story per run; skips stories already posted
 // to that channel in the last 5 days — keeps non-FB volume up without flags.
-if (scheduleFlags.socialChannelBoost) {
+if (scheduleFlags.socialChannelBoost && runsLightSchedules()) {
   cron.schedule('0 10,13,16,19 * * *', () => {
     console.log('Running scheduled social channel boost (IG/Threads/Pinterest)...');
     runScheduledCommand('social channel boost', 'node scripts/social-channel-boost.js');
@@ -512,7 +527,7 @@ if (scheduleFlags.socialChannelBoost) {
 
 // Extra tip posts for Disney World Tips Daily — community tips cadence
 // (guides/engagement/tip Reels already route there; this adds midday tip volume).
-if (scheduleFlags.facebookTipsBoost) {
+if (scheduleFlags.facebookTipsBoost && runsLightSchedules()) {
   // Spaced away from promo (9/1/8), tip Reel (10:30), and engagement (1:30).
   cron.schedule('0 8,12,17 * * *', () => {
     console.log('Running scheduled Facebook tips boost (Disney World Tips Daily)...');
