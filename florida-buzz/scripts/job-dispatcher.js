@@ -16,10 +16,18 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { getScheduleFlags } = require('../lib/scheduleConfig');
 const { DINING_PARKS } = require('../lib/jobCatalog');
-const { createSupabaseJobStore, claimSlot, finishSlot } = require('../lib/jobLedger');
+const {
+  createSupabaseJobStore,
+  claimSlot,
+  finishSlot,
+  recordReconciledSuccess,
+  acquireGlobalLock,
+  releaseGlobalLock,
+} = require('../lib/jobLedger');
 const { waitForChild } = require('../lib/childExit');
 const { logSnapshot, startResourceMonitor } = require('../lib/resourceMonitor');
 const { getStillsBoard, allStillsApproved } = require('../lib/podcasts/youtubeStillsReview');
+const { parseCutoverAt, isPreCutover, nextSlotMs, defaultSlotCompleted } = require('../lib/dispatchCutover');
 
 const DRY_RUN = String(process.env.DRY_RUN || '').toLowerCase() === 'true';
 const TZ = 'America/New_York';
@@ -208,49 +216,109 @@ async function runYoutubeWorker(episodeId, spawnImpl = spawn) {
   return waitForChild(child);
 }
 
+function attemptsUsed(summary) {
+  return summary.ran + summary.failed;
+}
+
 async function dispatchDueJobs({
   now = new Date(),
   env = process.env,
   store,
+  client = null,
   runJob = runNamed,
   dryRun = DRY_RUN,
   maxJobs = MAX_JOBS_PER_TICK,
+  cutoverAt = undefined,
+  slotCompleted = null,
+  serialize = !dryRun,
   logger = console,
 } = {}) {
   if (!store) throw new Error('Dispatcher requires an atomic job ledger');
-  const jobs = dueJobs(now, env);
-  logger.log(`[dispatcher] recoverable=${jobs.map((job) => slotLedgerKey(job, now)).join(',') || '(none)'}`);
-  const summary = { ran: 0, skipped: 0, failed: 0, deferred: 0 };
-
-  for (const job of jobs) {
-    if (summary.ran >= maxJobs) {
-      summary.deferred += 1;
-      continue;
-    }
-    const key = slotLedgerKey(job, now);
-    const claim = await claimSlot(store, key, { now });
-    if (!claim.claimed) {
-      summary.skipped += 1;
-      logger.log(`[dispatcher] skip ${key}: ${claim.reason}`);
-      continue;
-    }
-    if (dryRun) {
-      await finishSlot(store, key, claim.owner, 'success');
-      logger.log(`[dispatcher] dry-run ${key}`);
-      summary.ran += 1;
-      continue;
-    }
-    logSnapshot(logger, { event: 'dispatch', job: job.name });
-    const result = await runJob(job);
-    const ok = result?.ok === true;
-    await finishSlot(store, key, claim.owner, ok ? 'success' : 'error');
-    if (ok) summary.ran += 1;
-    else {
-      summary.failed += 1;
-      logger.error(`[dispatcher] ${key} failed code=${result?.code} signal=${result?.signal || ''}`);
-    }
+  const cutoverMs = cutoverAt === undefined ? parseCutoverAt(env) : cutoverAt;
+  if (!dryRun && !Number.isFinite(cutoverMs)) {
+    throw new Error('Dispatcher requires FB_DISPATCH_CUTOVER_AT before it can execute jobs');
   }
-  return summary;
+
+  let lockOwner = null;
+  if (serialize) {
+    const lock = await acquireGlobalLock(store, { now });
+    if (!lock.claimed) {
+      logger.log(`[dispatcher] skip tick: global lock ${lock.reason}`);
+      return { ran: 0, skipped: 1, failed: 0, deferred: 0, locked: true };
+    }
+    lockOwner = lock.owner;
+  }
+
+  try {
+    const jobs = dueJobs(now, env);
+    logger.log(`[dispatcher] recoverable=${jobs.map((job) => slotLedgerKey(job, now)).join(',') || '(none)'}`);
+    const summary = { ran: 0, skipped: 0, failed: 0, deferred: 0 };
+
+    for (const job of jobs) {
+      if (attemptsUsed(summary) >= maxJobs) {
+        summary.deferred += 1;
+        continue;
+      }
+      const key = slotLedgerKey(job, now);
+      const slotMs = slotInstantMs(job.dateStamp, job.slotHour, job.slotMinute);
+
+      if (!dryRun && isPreCutover(slotMs, cutoverMs)) {
+        const existing = await store.get(key);
+        if (existing?.status === 'success') {
+          summary.skipped += 1;
+          logger.log(`[dispatcher] skip ${key}: completed`);
+          continue;
+        }
+        const windowEnd = Math.min(cutoverMs, nextSlotMs(job, slotMs, slotInstantMs));
+        let completed = null;
+        try {
+          completed = slotCompleted
+            ? await slotCompleted(job, slotMs, windowEnd)
+            : await defaultSlotCompleted(client, job, slotMs, windowEnd);
+        } catch (err) {
+          logger.error(`[dispatcher] reconcile ${key} failed: ${err.message}`);
+          completed = null;
+        }
+        if (completed === true) {
+          await recordReconciledSuccess(store, key, { now, detail: 'pre-cutover-complete' });
+          summary.skipped += 1;
+          logger.log(`[dispatcher] reconciled ${key}: already completed before cutover`);
+          continue;
+        }
+        if (completed !== false) {
+          summary.skipped += 1;
+          logger.log(`[dispatcher] skip ${key}: pre-cutover completion unverified`);
+          continue;
+        }
+        logger.log(`[dispatcher] missed before cutover ${key}: recovering once`);
+      }
+
+      if (dryRun) {
+        logger.log(`[dispatcher] dry-run ${key}`);
+        summary.ran += 1;
+        continue;
+      }
+
+      const claim = await claimSlot(store, key, { now });
+      if (!claim.claimed) {
+        summary.skipped += 1;
+        logger.log(`[dispatcher] skip ${key}: ${claim.reason}`);
+        continue;
+      }
+      logSnapshot(logger, { event: 'dispatch', job: job.name });
+      const result = await runJob(job);
+      const ok = result?.ok === true;
+      await finishSlot(store, key, claim.owner, ok ? 'success' : 'error');
+      if (ok) summary.ran += 1;
+      else {
+        summary.failed += 1;
+        logger.error(`[dispatcher] ${key} failed code=${result?.code} signal=${result?.signal || ''}`);
+      }
+    }
+    return summary;
+  } finally {
+    if (lockOwner) await releaseGlobalLock(store, lockOwner);
+  }
 }
 
 async function main() {
@@ -258,17 +326,29 @@ async function main() {
   const client = require('../lib/supabase').supabase;
   if (!client) throw new Error('Dispatcher requires Supabase to claim scheduled jobs');
   const store = createSupabaseJobStore(client);
-  const summary = await dispatchDueJobs({ store });
+  if (!DRY_RUN) parseCutoverAt(process.env);
+  const lock = DRY_RUN ? { claimed: true, owner: null } : await acquireGlobalLock(store);
+  if (!lock.claimed) {
+    console.log(`[dispatcher] skip tick: global lock ${lock.reason}`);
+    return;
+  }
 
-  const waiting = await approvedYoutubeBoardsWaiting();
-  for (const episode of waiting) {
-    console.log(`[dispatcher] YouTube create pending for episode ${episode.id}`);
-    if (DRY_RUN) continue;
-    const result = await runYoutubeWorker(episode.id);
-    if (!result.ok) {
-      summary.failed += 1;
-      console.error(`[dispatcher] YouTube worker failed for ${episode.id}: code=${result.code} signal=${result.signal || ''}`);
+  let summary = { ran: 0, skipped: 0, failed: 0, deferred: 0 };
+  try {
+    summary = await dispatchDueJobs({ store, client, serialize: false });
+
+    const waiting = await approvedYoutubeBoardsWaiting();
+    for (const episode of waiting) {
+      console.log(`[dispatcher] YouTube create pending for episode ${episode.id}`);
+      if (DRY_RUN) continue;
+      const result = await runYoutubeWorker(episode.id);
+      if (!result.ok) {
+        summary.failed += 1;
+        console.error(`[dispatcher] YouTube worker failed for ${episode.id}: code=${result.code} signal=${result.signal || ''}`);
+      }
     }
+  } finally {
+    if (lock.owner) await releaseGlobalLock(store, lock.owner);
   }
 
   console.log(`[dispatcher] summary ${JSON.stringify(summary)}`);
@@ -287,6 +367,7 @@ module.exports = {
   easternParts,
   due,
   slotLedgerKey,
+  slotInstantMs,
   dispatchDueJobs,
   runNamed,
   runYoutubeWorker,

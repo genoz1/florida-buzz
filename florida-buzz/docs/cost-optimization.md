@@ -31,6 +31,16 @@ Jobs on App Platform are billed per second while running. A 4 GB job running abo
 
 Do not switch `FB_PROCESS_ROLE=web` until the dispatcher job exists. Default remains `all`.
 
+## Dispatcher cutover
+
+Apply `supabase/migrations/20261223013000_scheduled_job_runs.sql` and `supabase/migrations/20261223020000_scheduled_job_runs_cutover.sql` before the first dispatcher run.
+
+Set `FB_DISPATCH_CUTOVER_AT` to the instant the web service stops owning heavy jobs. The dispatcher will not execute without that timestamp. Slots before the timestamp are reconciled from existing articles, guides, image-repair rows, restaurant refreshes, and park Reel `post_log` rows. A completed pre-cutover slot is recorded and not published again. A slot with no completion evidence is recovered once. Unverified slots are skipped.
+
+`DRY_RUN=true` lists due slots and writes nothing to `scheduled_job_runs`.
+
+Keep the web service on `apps-d-4vcpu-16gb` with `FB_PROCESS_ROLE` unset until this cutover is approved. Switch the web service to `FB_PROCESS_ROLE=web` in the same change that enables the dispatcher job. Do not leave both schedulers active.
+
 ## Rollback
 
 1. Set the web service `FB_PROCESS_ROLE` back to `all` (or unset it).
