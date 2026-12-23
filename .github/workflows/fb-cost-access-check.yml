@@ -1,4 +1,4 @@
-name: Florida Buzz temporary access check
+name: Florida Buzz dispatcher dry-run setup
 on:
   push:
     branches:
@@ -6,32 +6,54 @@ on:
     paths:
       - .github/workflows/fb-cost-access-check.yml
 permissions: {}
+concurrency:
+  group: florida-buzz-infrastructure
+  cancel-in-progress: false
 jobs:
-  access-check:
+  setup:
     if: github.repository == 'genoz1/florida-buzz'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     env:
       DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
     steps:
-      - name: Verify read access without logging secrets
+      - name: Add only a non-publishing dry-run job
         shell: bash
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request, urllib.error, sys
-          token = os.environ.get('DIGITALOCEAN_ACCESS_TOKEN')
-          if not token:
-              sys.exit('Required repository secret is unavailable.')
-          req = urllib.request.Request('https://api.digitalocean.com/v2/apps/c1e3fe59-22bc-445d-839c-446e1fc5816a', headers={'Authorization': 'Bearer ' + token})
-          try:
-              with urllib.request.urlopen(req, timeout=20) as resp:
-                  app = json.load(resp)['app']
-          except urllib.error.HTTPError as e:
-              sys.exit('DigitalOcean HTTP status: ' + str(e.code))
-          except Exception:
-              sys.exit('DigitalOcean read failed; response suppressed.')
-          spec = app['spec']
-          if app['id'] != 'c1e3fe59-22bc-445d-839c-446e1fc5816a' or spec['name'] != 'hammerhead-app':
-              sys.exit('Unexpected app; stopping.')
-          print(json.dumps({'read_access': True, 'app': spec['name'], 'services': [{'name': s['name'], 'size': s.get('instance_size_slug'), 'env_count': len(s.get('envs', []))} for s in spec.get('services', [])], 'job_count': len(spec.get('jobs', [])), 'active_phase': app.get('active_deployment', {}).get('phase')}))
+          import os,json,urllib.request,urllib.error,sys,copy
+          token=os.environ.get('DIGITALOCEAN_ACCESS_TOKEN')
+          if not token: sys.exit('Missing DigitalOcean secret.')
+          app_id='c1e3fe59-22bc-445d-839c-446e1fc5816a'
+          url='https://api.digitalocean.com/v2/apps/'+app_id
+          def api(method='GET',body=None):
+              req=urllib.request.Request(url,method=method,data=None if body is None else json.dumps(body).encode(),headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(req,timeout=45) as resp: return json.load(resp)['app']
+              except urllib.error.HTTPError as e: sys.exit('DigitalOcean '+method+' status '+str(e.code)+'; response suppressed')
+              except Exception: sys.exit('DigitalOcean '+method+' failed; response suppressed')
+          app=api()
+          spec=app['spec']
+          if app['id']!=app_id or spec['name']!='hammerhead-app': sys.exit('Unexpected app')
+          if len(spec.get('services',[]))!=1 or spec.get('jobs'): sys.exit('Unexpected components; stop without writing')
+          web=spec['services'][0]
+          if web['name']!='florida-buzz-florida-buzz' or web['instance_size_slug']!='apps-d-4vcpu-16gb' or web.get('github',{}).get('repo')!='genoz1/florida-buzz' or web.get('github',{}).get('branch')!='main': sys.exit('Unexpected service')
+          if any(e['key']=='FB_PROCESS_ROLE' and e.get('value')!='all' for e in web.get('envs',[])): sys.exit('Unexpected role')
+          active=app.get('active_deployment') or {}
+          services=active.get('services') or []
+          if active.get('phase')!='ACTIVE' or not any(s.get('source_commit_hash')=='0084c9358670a09682598ac6cffcbe7afb1dfa10' for s in services): sys.exit('Expected tested commit not active')
+          if app.get('in_progress_deployment'): sys.exit('Deployment in progress; no changes')
+          original=copy.deepcopy(spec)
+          envs=copy.deepcopy(web['envs'])
+          overrides={'FB_PROCESS_ROLE':'jobs','DRY_RUN':'true','FFMPEG_THREADS':'1','UV_THREADPOOL_SIZE':'2'}
+          envs=[e for e in envs if e['key'] not in overrides and e['key']!='DIGITALOCEAN_ACCESS_TOKEN']
+          envs.extend({'key':k,'value':v,'type':'GENERAL','scope':'RUN_TIME'} for k,v in overrides.items())
+          job={'name':'florida-buzz-dispatcher','kind':'SCHEDULED','schedule':{'cron':'*/15 * * * *','time_zone':'America/New_York'},'github':{'repo':'genoz1/florida-buzz','branch':'main','deploy_on_push':True},'source_dir':'florida-buzz','environment_slug':'node-js','build_command':'npm install','run_command':'node scripts/job-dispatcher.js','instance_size_slug':'apps-d-2vcpu-8gb','instance_count':1,'envs':envs}
+          spec['jobs']=[job]
+          assert spec['services']==original['services']
+          updated=api('PUT',{'spec':spec})
+          after=updated['spec']
+          dry=next((j for j in after.get('jobs',[]) if j['name']==job['name']),None)
+          if not dry or not any(e['key']=='DRY_RUN' and e.get('value')=='true' for e in dry.get('envs',[])): sys.exit('Update returned unexpected spec; inspect via read-only connector')
+          print(json.dumps({'app':after['name'],'web_size':after['services'][0]['instance_size_slug'],'job':dry['name'],'job_size':dry['instance_size_slug'],'dry_run':True,'schedule':dry.get('schedule'),'deployment_phase':(updated.get('in_progress_deployment') or {}).get('phase')}))
           PY
