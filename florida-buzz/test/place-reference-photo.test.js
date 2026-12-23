@@ -169,21 +169,6 @@ test('findPlaceReferencePhoto returns Wikimedia candidate via injected fetch', a
 test('looksLikePeoplePrimaryText catches D23 panel / interview heroes', () => {
   assert.equal(looksLikePeoplePrimaryText('D23 Gold Theater Panels'), true);
   assert.equal(looksLikePeoplePrimaryText('Magic Kingdom entrance railroad station'), false);
-  assert.equal(looksLikePeoplePrimaryText('Disney character meet-and-greet tips for adults'), true);
-  assert.equal(looksLikePeoplePrimaryText("A Grown-Up's Guide to Meeting Disney Characters"), true);
-  assert.equal(looksLikePeoplePrimaryText("Minnie's Holiday Dine Breakfast: What to Know Before Booking"), true);
-});
-
-test('short character still titles still match the meet-and-greet article', () => {
-  assert.ok(
-    overlapScore('Meeting Disney Characters', "A Grown-Up's Guide to Meeting Disney Characters") >= 0.25
-  );
-  assert.ok(
-    overlapScore('Character Greeting Etiquette', 'disney-character-meet-and-greet-tips-for-adults') >= 0.25
-  );
-  assert.ok(
-    overlapScore('Meeting Disney Characters', 'Hurly-Burly BoardWalk Hours Starting January 2027') < 0.25
-  );
 });
 
 test('premier pass query prefers Magic Kingdom entrance wording', () => {
@@ -332,8 +317,6 @@ test('video pipeline requires verified v6 article-first stills and blocks incomp
   assert.match(source, /forceGenerateSubjectStill|mustProduce|ai_specific_subject_forced/);
   assert.match(source, /buildSpecificSubjectPrompt/);
   assert.match(source, /article_ai_as_is|useAsIs/);
-  assert.match(source, /reference_is_people/);
-  assert.match(source, /Do not save a people-primary photo/);
   assert.match(source, /PODCAST_YOUTUBE_PHOTOREAL_STYLE/);
   assert.match(source, /prepareAllTopicStills/);
   assert.match(source, /stills_incomplete/);
@@ -362,132 +345,6 @@ test('photoreal YouTube style forbids yellow wash; legacy illustration kept', ()
   assert.match(PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS, /photorealistic/i);
   assert.match(PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS, /unknown people|panel guests|two random people/i);
   assert.match(PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS, /railroad bridge/i);
-});
-
-function paddedJpeg() {
-  const tinyPng = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-    'base64'
-  );
-  return Buffer.concat([tinyPng, Buffer.alloc(9000, 1)]);
-}
-
-function articleLookupDeps({ title, slug, imageUrl }) {
-  const photo = paddedJpeg();
-  const store = {
-    listSources: async () => [{
-      source_kind: 'article',
-      included: true,
-      title,
-      url: `https://thefloridabuzz.com/article/${slug}`,
-      meta: { slug },
-    }],
-  };
-  const supabase = {
-    from() {
-      return {
-        select() { return this; },
-        eq() { return this; },
-        async maybeSingle() {
-          return { data: { image_url: imageUrl, title, slug }, error: null };
-        },
-      };
-    },
-  };
-  const fetchImpl = async (url) => {
-    const href = String(url);
-    if (href.includes('api.php')) {
-      return { ok: true, json: async () => ({ query: { pages: {} } }) };
-    }
-    if (href === imageUrl) {
-      return {
-        ok: true,
-        headers: { get: (name) => (name.toLowerCase() === 'content-type' ? 'image/jpeg' : null) },
-        arrayBuffer: async () => photo.buffer.slice(photo.byteOffset, photo.byteOffset + photo.byteLength),
-      };
-    }
-    return { ok: false, status: 404, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
-  };
-  return { store, supabase, fetchImpl };
-}
-
-test('snack wording in a BoardWalk prompt still uses the matching generated article photo', async () => {
-  const slug = 'hurly-burly-boardwalk-hours-starting-january-2027';
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'a'.repeat(32)}.jpg`;
-  const deps = articleLookupDeps({
-    title: 'Hurly-Burly BoardWalk Hours Starting January 2027',
-    slug,
-    imageUrl,
-  });
-  assert.match(
-    extractSpecificSubject('', 'Hurly-Burly Hours', 'shareable snack plates at the BoardWalk lounge', 'disney-world-news'),
-    /snack/i
-  );
-  const ref = await findPlaceReferencePhoto({
-    label: 'Hurly-Burly Hours',
-    prompt: 'shareable snack plates at the BoardWalk lounge',
-    category: 'disney-world-news',
-    episodeId: 'episode-1',
-    ...deps,
-  });
-  assert.ok(ref, 'matching article photo should be kept when the prompt mentions a snack');
-  assert.equal(ref.source, 'florida_buzz_article');
-  assert.equal(ref.useAsIs, true);
-  assert.match(ref.credit, /generated photo/);
-  assert.match(ref.credit, /starting-january/);
-});
-
-test('character story does not keep a people-primary meet-and-greet article photo', async () => {
-  const slug = 'disney-character-meet-and-greet-tips-for-adults';
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'c'.repeat(32)}.jpg`;
-  const deps = articleLookupDeps({
-    title: "A Grown-Up's Guide to Meeting Disney Characters",
-    slug,
-    imageUrl,
-  });
-  const ref = await findPlaceReferencePhoto({
-    label: 'Meeting Disney Characters',
-    prompt: 'A quiet Magic Kingdom walkway near a character greeting location',
-    category: 'disney-world-news',
-    episodeId: 'episode-1',
-    ...deps,
-  });
-  assert.equal(ref, null);
-});
-
-test('Minnie holiday dine story does not keep the guest-and-Goofy article photo', async () => {
-  const slug = 'minnie-s-holiday-dine-breakfast-at-hollywood-studios';
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/src-article-${'d'.repeat(32)}.jpg`;
-  const deps = articleLookupDeps({
-    title: "Minnie's Holiday Dine Breakfast: What to Know Before Booking",
-    slug,
-    imageUrl,
-  });
-  const ref = await findPlaceReferencePhoto({
-    label: "Minnie's Holiday Dine Breakfast",
-    prompt: 'Hollywood Studios character breakfast dining room',
-    category: 'disney-world-news',
-    episodeId: 'episode-1',
-    ...deps,
-  });
-  assert.equal(ref, null);
-});
-
-test('specific gingerbread subject does not keep an unrelated BoardWalk article photo', async () => {
-  const imageUrl = `https://example.supabase.co/storage/v1/object/public/article-images/ai-article-${'b'.repeat(32)}.jpg`;
-  const deps = articleLookupDeps({
-    title: 'Hurly-Burly BoardWalk Hours Starting January 2027',
-    slug: 'hurly-burly-boardwalk-hours-starting-january-2027',
-    imageUrl,
-  });
-  const ref = await findPlaceReferencePhoto({
-    label: 'Hurly-Burly Hours',
-    prompt: 'Toy Story gingerbread popcorn bucket at Magic Kingdom',
-    category: 'disney-world-news',
-    episodeId: 'episode-1',
-    ...deps,
-  });
-  assert.equal(ref, null);
 });
 
 test('placeReferencePhoto prefers article heroes before Wikimedia', () => {

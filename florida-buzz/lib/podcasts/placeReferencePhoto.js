@@ -17,7 +17,7 @@ const REJECT_TITLE =
 
 /** Article heroes that are people/panels — never use these as place templates. */
 const PEOPLE_PRIMARY =
-  /\b(panel|panels|interview|speaker|speakers|host|hosts|portrait|portraits|keynote|moderator|audience seated|talk show|gold theater guests?|characters?|meet[- ]and[- ]greet|greetings?|minnie'?s?|mickey|goofy|donald|pluto)\b/i;
+  /\b(panel|panels|interview|speaker|speakers|host|hosts|portrait|portraits|keynote|moderator|audience seated|talk show|gold theater guests?)\b/i;
 
 const LICENSE_OK =
   /public domain|cc0|cc[- ]?by|creative commons attribution|pdm|pd[- ]old|no rights reserved/i;
@@ -579,34 +579,9 @@ function normalizeMatchText(value) {
     .trim();
 }
 
-/** Collapse the short still title and the article title onto the same subject words. */
-function stemMatchWord(word) {
-  const mapped = {
-    meeting: 'meet',
-    meets: 'meet',
-    greeting: 'greet',
-    greetings: 'greet',
-    characters: 'character',
-  };
-  if (mapped[word]) return mapped[word];
-  if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
-  if (word.endsWith('s') && !word.endsWith('ss') && word.length > 3) return word.slice(0, -1);
-  return word;
-}
-
-function matchWords(value) {
-  return new Set(
-    normalizeMatchText(value)
-      .split(' ')
-      .filter((word) => word.length > 2)
-      .map(stemMatchWord)
-      .filter((word) => word.length > 2)
-  );
-}
-
 function overlapScore(a, b) {
-  const aw = matchWords(a);
-  const bw = matchWords(b);
+  const aw = new Set(normalizeMatchText(a).split(' ').filter((w) => w.length > 2));
+  const bw = new Set(normalizeMatchText(b).split(' ').filter((w) => w.length > 2));
   if (!aw.size || !bw.size) return 0;
   let hit = 0;
   for (const word of aw) if (bw.has(word)) hit += 1;
@@ -706,22 +681,12 @@ async function findPlaceReferencePhoto({
       );
       return null;
     }
-    const peoplePrimary = looksLikePeoplePrimaryText(ref.title, ref.credit, ref.imageUrl, label, prompt);
-    return {
-      ...ref,
-      subjectKind: peoplePrimary ? 'people' : 'place',
-      imageOrigin: ref.imageOrigin || 'sourced',
-      useAsIs: Boolean(ref.useAsIs) && !peoplePrimary,
-    };
+    return { ...ref, subjectKind: 'place', imageOrigin: ref.imageOrigin || 'sourced', useAsIs: Boolean(ref.useAsIs) };
   };
 
-  // Article heroes first (skip only when admin direction names a different place).
-  // A specific product/display subject still tries the story's article photo:
-  // incidental prompt words such as "snack" used to skip that lookup, then AI
-  // generation could be moderation-blocked and the review card saved nothing.
-  // accept() / referenceMatchesSubject still drop landmark stand-ins.
+  // Article heroes first (skip when admin directs a different place/subject).
   // People-panel heroes are filtered inside findArticleHeroReference.
-  if (!directionPlace) {
+  if (!directionPlace && !specific) {
     const articleRef = await findArticleHeroReference({
       label,
       episodeId,
