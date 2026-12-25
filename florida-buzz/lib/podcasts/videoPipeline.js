@@ -316,23 +316,6 @@ function createVideoPipeline({
     return publicUrl;
   }
 
-  async function saveManualStill(buffer, storagePath) {
-    if (!Buffer.isBuffer(buffer) || !buffer.length) {
-      throw new Error('Replacement image is empty');
-    }
-    const incoming = await inspectStillBuffer(buffer);
-    if (!incoming.ok) {
-      throw new Error(`Replacement image cannot be used: ${incoming.reason}`);
-    }
-    const photo = await applyStillColorFix(buffer);
-    const ready = await inspectStillBuffer(photo);
-    if (!ready.ok) {
-      throw new Error(`Replacement image cannot be used: ${ready.reason}`);
-    }
-    const publicUrl = await saveVisual(photo, storagePath);
-    return { buffer: photo, publicUrl, storagePath };
-  }
-
   async function applyStillColorFix(buffer) {
     const { Jimp } = require('jimp');
     const { coolYellowCast } = require('../coolYellowCast');
@@ -1432,7 +1415,6 @@ function createVideoPipeline({
     buildVerifiedTopicStill,
     prepareStillsBoard,
     regenerateStillForReview,
-    saveManualStill,
     buildScenePlanForEpisode,
     updatePublishedDescription,
   };

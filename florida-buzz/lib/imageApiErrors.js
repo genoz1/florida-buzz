@@ -15,9 +15,6 @@ const IMAGE_ERROR_KINDS = Object.freeze({
   GENERATION_FAILED: 'generation_failed',
 });
 
-const LICENSE_OK =
-  /public domain|cc0|cc[- ]?by|creative commons attribution|pdm|pd[- ]old|no rights reserved/i;
-
 class ImageApiError extends Error {
   constructor(message, details = {}) {
     super(message);
@@ -335,54 +332,6 @@ function createImageApiError({
   });
 }
 
-function licenseLooksAcceptable(license) {
-  const hay = String(license || '').trim();
-  if (!hay) return false;
-  if (/fair use|noncommercial|no derivative|all rights reserved/i.test(hay) && !LICENSE_OK.test(hay)) {
-    return false;
-  }
-  return LICENSE_OK.test(hay) || /public domain/i.test(hay) || /^cc/i.test(hay);
-}
-
-function assertLicensedStillReplacement({
-  file,
-  license,
-  credit,
-  sourceUrl,
-  subjectNote,
-  rightsConfirmed,
-  maxBytes = 8 * 1024 * 1024,
-} = {}) {
-  if (!file || !Buffer.isBuffer(file.buffer) || !file.buffer.length) {
-    throw new Error('A replacement image file is required');
-  }
-  const type = String(file.mimetype || '').toLowerCase();
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) {
-    throw new Error('Replacement still must be JPEG, PNG, or WebP');
-  }
-  if (file.size > maxBytes || file.buffer.length > maxBytes) {
-    throw new Error('Replacement still exceeds size limit');
-  }
-  if (!licenseLooksAcceptable(license)) {
-    throw new Error('Replacement still needs a proper license such as CC BY, CC0, or public domain');
-  }
-  if (!String(credit || '').trim()) {
-    throw new Error('Replacement still needs a photo credit');
-  }
-  const source = String(sourceUrl || '').trim();
-  if (!/^https?:\/\//i.test(source)) {
-    throw new Error('Replacement still needs a source URL');
-  }
-  if (!String(subjectNote || '').trim()) {
-    throw new Error('Describe how the replacement image matches this story');
-  }
-  const confirmed = rightsConfirmed === true || rightsConfirmed === 'true' || rightsConfirmed === '1' || rightsConfirmed === 'on';
-  if (!confirmed) {
-    throw new Error('Confirm you have the right to use this licensed image');
-  }
-  return true;
-}
-
 function shouldReuseExistingStill(previous, { force = false } = {}) {
   if (force || !previous) return false;
   // Approved stills stay on the board even when a sibling is rebuilt.
@@ -405,8 +354,6 @@ function shouldReuseExistingStill(previous, { force = false } = {}) {
 module.exports = {
   IMAGE_ERROR_KINDS,
   ImageApiError,
-  LICENSE_OK,
-  assertLicensedStillReplacement,
   buildSupportPack,
   classifyImageApiFailure,
   createImageApiError,
@@ -415,7 +362,6 @@ module.exports = {
   formatStillError,
   isModerationFailure,
   isModerationKind,
-  licenseLooksAcceptable,
   mergeStillDiagnostics,
   parseErrorBody,
   shouldReuseExistingStill,

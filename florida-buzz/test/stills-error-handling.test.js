@@ -7,7 +7,6 @@ const path = require('node:path');
 const {
   IMAGE_ERROR_KINDS,
   ImageApiError,
-  assertLicensedStillReplacement,
   buildSupportPack,
   classifyImageApiFailure,
   createImageApiError,
@@ -277,81 +276,21 @@ test('rejecting one still does not regenerate a successful sibling', async () =>
   assert.match(failed.support_pack, /gpt-image-2.5-sunburst/);
 });
 
-test('manual licensed replacement keeps approval gated and leaves sibling stills alone', async () => {
-  const store = createMemoryStore();
-  const show = await store.getShow('florida-buzz-disney');
-  const episode = await store.createEpisode(show.id, {
-    title: 'Replace still',
-    slug: 'replace-still',
-  });
-  await store.updateEpisode(episode.id, {
-    status: 'published',
-    outline_json: {
-      youtube_stills: {
-        status: 'ready_for_review',
-        items: [
-          {
-            id: 'story-4-0',
-            segment_slug: 'story-4',
-            image_index: 0,
-            label: "Minnie's Holiday Dine Breakfast",
-            public_url: null,
-            status: 'failed',
-            error_kind: 'output_moderation',
-          },
-          {
-            id: 'story-4-1',
-            segment_slug: 'story-4',
-            image_index: 1,
-            label: "Minnie's Holiday Dine Breakfast",
-            public_url: 'https://example.com/kept.png',
-            status: 'approved',
-          },
-        ],
-      },
-    },
-  });
-
-  const review = createYoutubeStillsReview({
-    store,
-    cfg: { youtubeEnabled: true },
-    videoPipeline: {
-      saveManualStill: async (_buffer, storagePath) => ({
-        publicUrl: 'https://example.com/manual.png',
-        storagePath,
-      }),
-    },
-  });
-
-  await assert.rejects(
-    () => review.replaceStillWithLicensedImage(episode, 'story-4-0', {
-      file: { buffer: TINY_PNG, mimetype: 'image/png', size: TINY_PNG.length },
-      license: 'All rights reserved',
-      credit: 'Someone',
-      sourceUrl: 'https://example.com/photo',
-      subjectNote: 'Dining room',
-      rightsConfirmed: '1',
-    }),
-    /proper license/
-  );
-
-  const saved = await review.replaceStillWithLicensedImage(await store.getEpisodeById(episode.id), 'story-4-0', {
-    file: { buffer: TINY_PNG, mimetype: 'image/png', size: TINY_PNG.length },
-    license: 'CC BY 4.0',
-    credit: 'Jane Photographer',
-    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Example.jpg',
-    subjectNote: 'Holiday breakfast dining room at the resort',
-    rightsConfirmed: '1',
-  });
-  const replaced = saved.board.items.find((item) => item.id === 'story-4-0');
-  const sibling = saved.board.items.find((item) => item.id === 'story-4-1');
-  assert.equal(replaced.status, 'ready');
-  assert.equal(replaced.source, 'manual_licensed_upload');
-  assert.equal(replaced.public_url, 'https://example.com/manual.png');
-  assert.match(replaced.reference_credit, /CC BY 4.0/);
-  assert.equal(sibling.status, 'approved');
-  assert.equal(sibling.public_url, 'https://example.com/kept.png');
-  assert.equal(saved.board.status, 'ready_for_review');
+test('stills review has no licensed replacement save path', () => {
+  const review = fs.readFileSync(path.join(__dirname, '../lib/podcasts/youtubeStillsReview.js'), 'utf8');
+  const admin = fs.readFileSync(path.join(__dirname, '../lib/podcasts/routerAdmin.js'), 'utf8');
+  const pipeline = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoPipeline.js'), 'utf8');
+  const errors = fs.readFileSync(path.join(__dirname, '../lib/imageApiErrors.js'), 'utf8');
+  const view = fs.readFileSync(path.join(__dirname, '../views/admin-podcast-episode.ejs'), 'utf8');
+  assert.doesNotMatch(review, /replaceStillWithLicensedImage|manual_licensed_upload|saveManualStill/);
+  assert.doesNotMatch(admin, /youtube-stills\/:stillId\/replace|still_image|replaceStillWithLicensedImage/);
+  assert.doesNotMatch(pipeline, /saveManualStill/);
+  assert.doesNotMatch(errors, /assertLicensedStillReplacement|licenseLooksAcceptable/);
+  assert.doesNotMatch(view, /Replace with a licensed image|Replace still|still_image|rights_confirmed/);
+  assert.match(view, /Reject &amp; regenerate|Reject &amp; redo/);
+  assert.match(view, /Approve/);
+  assert.match(pipeline, /shouldStopAutomaticStillGeneration/);
+  assert.match(errors, /moderation_blocked/);
 });
 
 test('support pack includes request ids for repeated harmless blocks', () => {
@@ -394,18 +333,4 @@ test('specific-subject prompt stays photoreal and story-locked', () => {
   assert.doesNotMatch(pipeline, /CURATED_COMMONS_FILES/);
   const dispatcher = fs.readFileSync(path.join(__dirname, '../scripts/job-dispatcher.js'), 'utf8');
   assert.equal(dispatcher.includes('shouldStopAutomaticStillGeneration'), false);
-});
-
-test('licensed replacement rejects missing rights confirmation', () => {
-  assert.throws(
-    () => assertLicensedStillReplacement({
-      file: { buffer: TINY_PNG, mimetype: 'image/jpeg', size: TINY_PNG.length },
-      license: 'CC0',
-      credit: 'Pool',
-      sourceUrl: 'https://example.com/a.jpg',
-      subjectNote: 'Castle exterior',
-      rightsConfirmed: '',
-    }),
-    /right to use/
-  );
 });

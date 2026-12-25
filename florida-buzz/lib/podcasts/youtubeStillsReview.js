@@ -7,7 +7,6 @@
  */
 
 const {
-  assertLicensedStillReplacement,
   buildSupportPack,
   isModerationKind,
 } = require('../imageApiErrors');
@@ -512,50 +511,6 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     });
   }
 
-  async function replaceStillWithLicensedImage(episode, stillId, upload = {}) {
-    if (episode?.outline_json?.youtube_stills?.youtube_url) {
-      throw new Error('Cannot replace a still after the YouTube video is published');
-    }
-    assertLicensedStillReplacement(upload);
-    if (!videoPipeline?.saveManualStill) {
-      throw new Error('Manual still replacement is unavailable');
-    }
-    const board = getStillsBoard(episode);
-    const current = board.items.find((item) => item.id === stillId);
-    if (!current) throw new Error(`Still not found: ${stillId}`);
-    const storagePath =
-      `youtube-visuals/v5/episodes/${String(episode.id)}/`
-      + `${String(current.segment_slug || stillId)}-${Number(current.image_index) || 0}-m${Date.now().toString(36)}.png`;
-    const saved = await videoPipeline.saveManualStill(upload.file.buffer, storagePath);
-    const credit = String(upload.credit || '').trim();
-    const license = String(upload.license || '').trim();
-    const sourceUrl = String(upload.sourceUrl || '').trim();
-    const items = board.items.map((item) => {
-      if (item.id !== stillId) return item;
-      return {
-        ...item,
-        status: 'ready',
-        public_url: saved.publicUrl,
-        storage_path: saved.storagePath,
-        source: 'manual_licensed_upload',
-        error: null,
-        error_kind: null,
-        support_needed: false,
-        rejection_note: String(upload.subjectNote || '').trim().slice(0, 800),
-        reference_credit: `${credit}; ${license}; ${sourceUrl}`,
-        manual_license: license,
-        manual_source_url: sourceUrl,
-      };
-    });
-    const nextStatus = items.every((item) => item.status === 'approved') ? 'approved' : 'ready_for_review';
-    return saveStillsBoard(store, episode, {
-      ...board,
-      status: nextStatus,
-      items,
-      last_error: null,
-    });
-  }
-
   async function createVideoFromApprovedStills(episode, { force = false } = {}) {
     if (activeVideos.has(episode.id)) return { skipped: true, reason: 'already_running' };
     activeVideos.add(episode.id);
@@ -759,7 +714,6 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     approveAllStills,
     rejectStill,
     rejectStillsBulk,
-    replaceStillWithLicensedImage,
     createVideoFromApprovedStills,
     queueCreateVideo,
   };
