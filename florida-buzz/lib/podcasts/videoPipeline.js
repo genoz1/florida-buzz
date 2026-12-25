@@ -27,6 +27,8 @@ const {
 const {
   broadenVisualPrompt,
   buildSpecificSubjectPrompt,
+  passageSceneDirection,
+  promptFitsPassage,
   hardenPlacePrompt,
   PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS,
 } = require('./videoVisuals');
@@ -216,6 +218,18 @@ function parseJsonObject(value) {
   }
 }
 
+function promptForRejectedStill(scene, direction = '') {
+  const passage = String(scene?.passage || scene?.caption || '').replace(/\s+/g, ' ').trim();
+  const note = String(direction || '').replace(/\s+/g, ' ').trim();
+  return buildSpecificSubjectPrompt({
+    label: scene?.label || '',
+    category: scene?.category || '',
+    direction: note,
+    prompt: scene?.prompt || '',
+    narration: passage,
+  });
+}
+
 function groundedTitle(candidate, passage, fallback) {
   const title = storyHeadline(candidate, '');
   if (!title) return fallback;
@@ -243,8 +257,8 @@ async function planTopicVisuals({ episode, aiText, sources = [], imagesPerTopic 
   }));
   const system = `You plan accurate cinematic illustrated visuals for the Florida Buzz Disney World news podcast YouTube episode.
 Return strict JSON only (no markdown): {"topics":[{"slug":"story-1","title":"short on-screen topic title","description":"max 5 words, under 32 characters","category":"stable-reusable-category","prompts":["prompt 1","prompt 2"]}]}.
-Each title is a 2-6 word headline of the place or subject already named in that still's transcript. Never introduce a subject that is absent from the transcript, even if it appeared in research notes.
-Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use one prompt per planned still. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that narration passage. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display). Never people panels. Style: photorealistic travel photo intent, natural daylight, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
+Each title is a 2-6 word headline of the place or subject already named in that still's transcript. Never introduce a subject that is absent from the transcript, even if it appeared in research notes or a mismatched headline.
+Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use one prompt per planned still. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that narration passage, as a plainer park scene. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, entrance turnstiles, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display, Animal Kingdom evening safari hours). Never people panels, crowds of identifiable guests, or costumes as the central subject. Style: photorealistic travel photo intent, natural daylight unless the passage is at night, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
 Geography locks: Magic Kingdom ticket machines are at the entrance before the railroad bridge — never on Main Street with the castle. BoardWalk is pedestrian wood only. runDisney on park paths only. Contemporary monorail THROUGH the A-frame.`;
   const user = JSON.stringify({ episodeTitle: episode.title, stills: evidence });
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -255,17 +269,22 @@ Geography locks: Magic Kingdom ticket machines are at the entrance before the ra
       if (!topics.length) throw new Error('Topic planner returned empty topics');
       return planned.topics.map((topic) => {
         const aiTopic = topics.find((entry) => entry && entry.slug === topic.slug) || {};
-        const passage = planned.stills
+        const topicPassage = planned.stills
           .filter((still) => still.segmentSlug === topic.slug)
           .map((still) => still.passage)
           .join(' ');
+        const topicStills = planned.stills.filter((still) => still.segmentSlug === topic.slug);
         const prompts = Array.isArray(aiTopic.prompts) ? aiTopic.prompts.filter(Boolean) : [];
         return {
           ...topic,
-          title: groundedTitle(aiTopic.title, passage, topic.title),
+          title: groundedTitle(aiTopic.title, topicPassage, topic.title),
           description: String(aiTopic.description || topic.description || '').replace(/\s+/g, ' ').trim(),
           category: String(aiTopic.category || topic.category || 'disney-world-news').trim() || 'disney-world-news',
-          prompts: topic.prompts.map((prompt, index) => prompts[index] || prompt),
+          prompts: topic.prompts.map((prompt, index) => {
+            const stillPassage = topicStills[index]?.passage || topicPassage;
+            const candidate = prompts[index] || prompt;
+            return promptFitsPassage(candidate, stillPassage) ? candidate : prompt;
+          }),
         };
       });
     } catch (err) {
@@ -476,7 +495,12 @@ function createVideoPipeline({
       narration: scene.caption || '',
     });
     const subject =
-      extractSpecificSubject(effectiveDirection, scene.label, scene.prompt, scene.category)
+      passageSceneDirection({
+        passage: scene.caption || scene.passage || '',
+        label: '',
+        prompt: scene.prompt,
+      })
+      || extractSpecificSubject(effectiveDirection, scene.caption || scene.passage || '', scene.prompt)
       || scene.label
       || 'story subject';
     let result;
@@ -919,15 +943,16 @@ function createVideoPipeline({
     const { isWeakGenericDirection } = require('./videoVisuals');
     // Ignore sticky generic "Magic Kingdom Christmas" notes — use the story label instead.
     const note = isWeakGenericDirection(direction) ? '' : String(direction || '').trim();
-    const directedScene = note
-      ? {
-          ...scene,
-          // Direction becomes the visual subject; keep original label only for admin card title.
-          prompt: `Admin-requested YouTube still. Follow this direction exactly: ${note}. `
-            + `Show that subject clearly at Walt Disney World. `
-            + `Original story context (do not override the direction): ${scene.label}.`,
-        }
-      : scene;
+    const passage = scene.passage || scene.caption || '';
+    const passagePrompt = promptForRejectedStill(scene, note);
+    const directedScene = {
+      ...scene,
+      // Rejected stills follow the spoken passage and ask for a plainer park scene.
+      // A concrete admin direction can refine the shot without replacing the narration.
+      prompt: passagePrompt,
+      caption: passage,
+      passage,
+    };
     // New storage path every regen so CDN/browser cache cannot show the previous still.
     const storagePath =
       `youtube-visuals/v5/episodes/${safeSlug(episode.id)}/`
