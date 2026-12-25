@@ -424,29 +424,6 @@
                 </label>
                 <button class="btn btn-secondary" type="submit">Reject &amp; regenerate</button>
               </form>
-              <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/<%= encodeURIComponent(item.id) %>/replace" enctype="multipart/form-data" style="margin-top:8px">
-                <input type="hidden" name="csrf" value="<%= csrf %>">
-                <label style="font-size:13px">Replace with a licensed image
-                  <input type="file" name="still_image" accept="image/jpeg,image/png,image/webp" required>
-                </label>
-                <label style="font-size:13px">License
-                  <input type="text" name="license" required placeholder="CC BY 4.0, CC0, or public domain">
-                </label>
-                <label style="font-size:13px">Credit
-                  <input type="text" name="credit" required placeholder="Photographer name">
-                </label>
-                <label style="font-size:13px">Source URL
-                  <input type="url" name="source_url" required placeholder="https://commons.wikimedia.org/...">
-                </label>
-                <label style="font-size:13px">How this image matches the story
-                  <textarea name="subject_note" rows="2" required placeholder="This photo shows the actual subject of the story"></textarea>
-                </label>
-                <label style="font-size:13px">
-                  <input type="checkbox" name="rights_confirmed" value="1" required>
-                  I have the right to use this licensed image for this still
-                </label>
-                <button class="btn btn-secondary" type="submit">Replace still</button>
-              </form>
               <% } %>
             </div>
           </article>
