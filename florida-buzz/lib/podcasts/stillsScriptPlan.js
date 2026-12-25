@@ -243,13 +243,27 @@ function headlineFromPassage(passage, fallback) {
   return storyHeadline(passage, '') || clipHeadline(passage, 6) || fallback;
 }
 
+function labelFromPassage(passage, sourceTitle = '') {
+  const spoken = headlineFromPassage(passage, '') || clipHeadline(passage, 6);
+  if (spoken) return spoken;
+  return clipHeadline(sourceTitle, 6) || 'Disney World Update';
+}
+
 function promptForSubject(label, passage) {
-  const subject = String(label || 'the story subject').trim();
+  const { passageSceneDirection } = require('./videoVisuals');
   const spoken = String(passage || '').replace(/\s+/g, ' ').trim().slice(0, 280);
+  const scene = passageSceneDirection({ passage: spoken, label: '' })
+    || passageSceneDirection({ passage: spoken, label })
+    || String(label || 'the story subject').trim();
+  const lighting = /\b(night|nighttime|evening|after dark|twilight|later hours)\b/i.test(spoken)
+    ? 'Evening or nighttime light that matches the narration'
+    : 'Natural daylight';
   return (
-    `Cinematic photorealistic editorial travel photograph of ${subject} at Walt Disney World, ` +
-    `the exact subject discussed in this narration: ${spoken || subject}. ` +
-    `Immersive eye-level view, bright Florida daylight, strong foreground subject, no text or logos`
+    `Original photorealistic editorial travel photograph of ${scene}. `
+    + `Narration: ${spoken || label}. `
+    + `${lighting}, neutral white balance, no yellow wash. `
+    + 'No crowds of identifiable guests. No costumes, characters, or performers as the central subject. '
+    + 'No text or logos'
   );
 }
 
@@ -258,7 +272,9 @@ function subjectsForSegment(segment, sources) {
   const matched = discussedSourcesIn(text, sources);
   if (matched.length) {
     return matched.map((row) => ({
-      label: clipHeadline(row.source.title, 6) || sourceStoryTitle(row.source, headlineFromPassage(text, 'Disney World Update')),
+      label: labelFromPassage(text, row.source.title)
+        || clipHeadline(row.source.title, 6)
+        || sourceStoryTitle(row.source, headlineFromPassage(text, 'Disney World Update')),
       title: row.source.title,
       source: row.source,
       index: row.index,
@@ -336,8 +352,8 @@ function planStillsFromScript({
     const topicPrompts = [];
     passages.forEach((entry, subjectIndex) => {
       const subject = subjects[subjectIndex] || subjects[0];
-      const label = subject.label;
       const passage = entry.passage || plainSpeech(segment.text);
+      const label = labelFromPassage(passage, subject.title || subject.label) || subject.label;
       for (let copy = 0; copy < perSubject; copy += 1) {
         const prompt = promptForSubject(label, passage);
         topicPrompts.push(prompt);

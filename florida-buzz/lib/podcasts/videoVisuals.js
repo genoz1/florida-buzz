@@ -46,7 +46,7 @@ function placeAccuracyRules(text = '') {
     );
   }
 
-  if (/\b(magic kingdom|cinderella|main street|premier pass|lightning lane|turnstile|ticket)\b/.test(t)) {
+  if (/\b(magic kingdom|cinderella|main street|turnstile|ticket gate|ticket machines?)\b/.test(t)) {
     rules.push(
       'Keep Magic Kingdom geography honest: entrance plaza / turnstiles, Main Street, and Cinderella Castle are separate spaces — ' +
         'do not glue the train station facade and castle into one invented continuous plaza.'
@@ -92,6 +92,55 @@ function isWeakGenericDirection(direction = '') {
  * Story-specific subjects (gingerbread giraffe, etc.) beat weak generic park directions.
  * Concrete admin direction that names the subject still wins.
  */
+function passageMentionsNight(text = '') {
+  return /\b(night|nighttime|evening|after dark|twilight|later hours)\b/i.test(String(text || ''));
+}
+
+/**
+ * Image direction comes from the spoken passage. A headline is used only when
+ * the passage itself does not name the place or subject.
+ */
+function passageSceneDirection({ label = '', passage = '', prompt = '' } = {}) {
+  const spoken = String(passage || '').replace(/\s+/g, ' ').trim();
+  const evidence = (spoken || `${label} ${prompt}`).toLowerCase();
+  if (!evidence.trim()) return '';
+
+  if (
+    /\banimal kingdom\b/.test(evidence)
+    && /\b(safari|evening hours|later|nighttime|after dark|twilight|night)\b/.test(evidence)
+  ) {
+    return 'a plain evening view of the Animal Kingdom safari landscape and park paths, with the attraction setting as the subject';
+  }
+  if (/\b(premier pass|lightning lane)\b/.test(evidence)) {
+    return 'a plain, uncrowded Walt Disney World park plaza or attraction queue area, showing the real place without a crowd';
+  }
+  if (/\bparade\b/.test(evidence) && /\b(christmas|magic kingdom|parade route|lineup)\b/.test(evidence)) {
+    return 'a plain Magic Kingdom parade-route street scene, with the route and park architecture as the subject';
+  }
+  if (spoken) {
+    return `a plain photorealistic view of the Walt Disney World place discussed in this narration: ${spoken.slice(0, 220)}`;
+  }
+  return '';
+}
+
+function promptFitsPassage(prompt, passage) {
+  const text = String(prompt || '').toLowerCase();
+  const spoken = String(passage || '').toLowerCase();
+  if (!spoken) return true;
+  if (
+    /\b(turnstile|tapstile|ticket gates?|entrance gates?)\b/.test(text)
+    && !/\b(turnstile|ticket|entrance|premier pass|lightning lane)\b/.test(spoken)
+  ) {
+    return false;
+  }
+  const tokens = spoken
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((token) => token.length >= 5 && !/^(disney|world|animal|kingdom|magic|studios|january|about|their|there|those|which|where|after|later)$/.test(token));
+  if (!tokens.length) return true;
+  return tokens.some((token) => text.includes(token));
+}
+
 function storyVisualFocus({ label = '', category = '', prompt = '', narration = '' } = {}) {
   const hay = `${label} ${category} ${prompt} ${narration}`.toLowerCase();
   if (/\b(dine|dining|breakfast|restaurant|buffet|hollywood\s*&\s*vine)\b/.test(hay)) {
@@ -118,12 +167,18 @@ function buildSpecificSubjectPrompt({
   const spoken = String(narration || '').replace(/\s+/g, ' ').trim();
   const labelSubject = storySubject(label, category);
   const weakNote = isWeakGenericDirection(note);
-  // Prefer the story's specific product/display when the typed direction is a vague MK Christmas postcard.
+  const passageScene = passageSceneDirection({ label: '', passage: spoken, prompt });
+  // Spoken passage wins over a mismatched headline. A concrete admin direction
+  // can refine the shot, but an empty reject uses the narration.
   const subject = (!weakNote && note)
+    || passageScene
     || labelSubject
     || String(prompt || '').replace(/\s+/g, ' ').trim()
     || 'the exact Walt Disney World subject from this Florida Buzz story';
   const focus = storyVisualFocus({ label, category, prompt, narration: spoken });
+  const lighting = passageMentionsNight(spoken || prompt)
+    ? 'Evening or nighttime light that matches the narration, neutral white balance, no yellow/sepia wash.'
+    : 'Natural daylight, neutral white balance, no yellow/sepia wash.';
   const banGeneric =
     'Do NOT show Cinderella Castle, Magic Kingdom Main Street railroad/train station, Spaceship Earth, '
     + 'or any unrelated park icon unless that exact landmark is the story subject. '
@@ -131,18 +186,20 @@ function buildSpecificSubjectPrompt({
     + 'If the subject is Remy / Ratatouille / France pavilion props, show THAT queue/ride — never Spaceship Earth. '
     + 'If the subject is Dining Plan or a named restaurant meal, show that restaurant and food — never Main Street train station. '
     + 'If the subject is a gingerbread giraffe or similar holiday display/product, show THAT display/product as the hero. '
-    + 'Do not make an unknown or random guest the central subject. Incidental background visitors are acceptable when they are not the hero.';
+    + 'Do not make an unknown or random guest the central subject. '
+    + 'No crowds of identifiable guests. No costumes, characters, or performers as the central subject. '
+    + 'Prefer a plainer park scene of the real place over a crowded event or posed group.';
   const body =
     `Photorealistic editorial travel photograph whose hero subject is exactly: ${subject}. `
     + (story ? `Florida Buzz story title: "${story}". ` : '')
-    + (spoken ? `Narration segment being illustrated: "${spoken.slice(0, 420)}". Depict the specific subject discussed in this segment. ` : '')
+    + (spoken ? `Narration segment being illustrated: "${spoken.slice(0, 420)}". Depict the specific subject discussed in this segment, not a mismatched headline. ` : '')
     + (focus ? `Required visual focus: ${focus}. ` : '')
     + (!weakNote && note && note !== subject ? `Admin refinement: ${note}. ` : '')
     + 'Show that ONE real subject clearly filling a 16:9 frame at its authentic Walt Disney World setting. '
-    + 'Natural daylight, neutral white balance, no yellow/sepia wash. No readable text. '
+    + `${lighting} No readable text. `
     + `${banGeneric}`;
   // No reference-photo lock — this path runs when stock search missed the subject.
-  return hardenPlacePrompt(body, { label, category });
+  return hardenPlacePrompt(body, { label: spoken || label, category });
 }
 
 function broadenVisualPrompt(prompt, { label = '', category = '', level = 1, rejection = '' } = {}) {
@@ -222,7 +279,9 @@ module.exports = {
   buildSpecificSubjectPrompt,
   hardenPlacePrompt,
   isWeakGenericDirection,
+  passageSceneDirection,
   placeAccuracyRules,
+  promptFitsPassage,
   storySubject,
   storyVisualFocus,
   withPodcastYoutubeStyle,
