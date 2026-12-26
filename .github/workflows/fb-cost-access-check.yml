@@ -6,47 +6,97 @@ on:
     paths:
       - .github/workflows/fb-cost-access-check.yml
 permissions: {}
+concurrency:
+  group: florida-buzz-infrastructure
+  cancel-in-progress: false
 jobs:
   verify:
     if: github.repository == 'genoz1/florida-buzz'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       DIGITALOCEAN_ACCESS_TOKEN: ${{ secrets.DIGITALOCEAN_ACCESS_TOKEN }}
     steps:
-      - name: Wait for a successful dry-run invocation, without changing production
+      - name: Inspect scheduled invocation and non-publishing evidence (read-only)
         shell: bash
         run: |
           python3 -u - <<'PY'
-          import os,json,sys,time,urllib.request,urllib.error
+          import os, json, sys, time, re, urllib.request, urllib.error, urllib.parse
           token=os.environ.get('DIGITALOCEAN_ACCESS_TOKEN')
-          if not token: sys.exit('Missing token')
-          url='https://api.digitalocean.com/v2/apps/c1e3fe59-22bc-445d-839c-446e1fc5816a'
-          target='86f26d86-65cc-4710-928c-bdd4f73e278c'
+          if not token: sys.exit('Missing secret')
+          app_id='c1e3fe59-22bc-445d-839c-446e1fc5816a'
+          base='https://api.digitalocean.com/v2/apps/'+app_id
+          name='florida-buzz-dispatcher'
           def get(path=''):
-              req=urllib.request.Request(url+path,headers={'Authorization':'Bearer '+token})
+              req=urllib.request.Request(base+path,headers={'Authorization':'Bearer '+token},method='GET')
               try:
                   with urllib.request.urlopen(req,timeout=25) as r: return json.load(r)
-              except urllib.error.HTTPError as e: sys.exit('DigitalOcean read HTTP '+str(e.code))
-              except Exception: sys.exit('Read failed; response suppressed')
-          for n in range(52):
-              app=get()['app']; spec=app['spec']
-              web=spec['services'][0]
-              role=next((e.get('value') for e in web.get('envs',[]) if e['key']=='FB_PROCESS_ROLE'),'all')
-              job=next((x for x in spec.get('jobs',[]) if x['name']=='florida-buzz-dispatcher'),None)
-              if role!='all' or not job or not any(e['key']=='DRY_RUN' and e.get('value')=='true' for e in job['envs']): sys.exit('Unexpected scheduler configuration; stop')
-              active=app.get('active_deployment') or {}
-              pending=app.get('in_progress_deployment') or {}
-              print(json.dumps({'active':active.get('id'),'phase':pending.get('phase') or active.get('phase'),'web_size':web['instance_size_slug']}))
-              if active.get('id')==target and active.get('phase')=='ACTIVE':
-                  runs=get('/job-invocations?deployment_id='+target)['job_invocations']
-                  dry=[r for r in runs if r.get('job_name')=='florida-buzz-dispatcher']
-                  print(json.dumps({'dry_run_invocations':[{'id':r['id'],'phase':r.get('phase'),'started_at':r.get('started_at'),'completed_at':r.get('completed_at')} for r in dry]}))
-                  if any(r.get('phase')=='SUCCEEDED' for r in dry):
-                      print('DRY_RUN_VALIDATED: true; existing web scheduler left active')
+              except urllib.error.HTTPError as e: sys.exit('DigitalOcean GET HTTP '+str(e.code))
+              except Exception: sys.exit('DigitalOcean GET failed; response suppressed')
+          def validate_app():
+              a=get().get('app',{}); s=a.get('spec',{})
+              if a.get('id')!=app_id or s.get('name')!='hammerhead-app': sys.exit('Unexpected app')
+              ws=s.get('services',[]); js=s.get('jobs',[])
+              if len(ws)!=1 or len(js)!=1: sys.exit('Unexpected components')
+              w,j=ws[0],js[0]
+              env=lambda c,k,d=None: next((e.get('value') for e in c.get('envs',[]) if e.get('key')==k),d)
+              if w.get('name')!='florida-buzz-florida-buzz' or w.get('instance_size_slug')!='apps-d-4vcpu-16gb' or env(w,'FB_PROCESS_ROLE','all')!='all': sys.exit('Unexpected web configuration')
+              if j.get('name')!=name or j.get('instance_size_slug')!='apps-d-2vcpu-8gb' or env(j,'FB_PROCESS_ROLE')!='jobs' or env(j,'DRY_RUN')!='true' or j.get('kind')!='SCHEDULED' or j.get('schedule',{}).get('cron')!='*/15 * * * *': sys.exit('Unexpected dispatcher configuration')
+              if any(c.get('github',{}).get('repo')!='genoz1/florida-buzz' or c.get('github',{}).get('branch')!='main' for c in (w,j)): sys.exit('Unexpected source')
+              active=a.get('active_deployment') or {}
+              if active.get('phase')!='ACTIVE' or a.get('in_progress_deployment'): sys.exit('Deployment not stable')
+              return active.get('id')
+          target=validate_app()
+          if not re.fullmatch(r'[0-9a-f-]{36}',target or ''): sys.exit('Invalid deployment id')
+          print('Active verified 16GB all-role web and scheduled 8GB dry-run dispatcher; deployment='+target)
+          saw_schema=False
+          for attempt in range(40):
+              if validate_app()!=target: sys.exit('Deployment changed; stop and revalidate')
+              query=urllib.parse.urlencode({'deployment_id':target,'per_page':20,'job_names':name})
+              payload=get('/job-invocations?'+query)
+              runs=payload.get('job_invocations')
+              if not isinstance(runs,list):
+                  # One alternate documented list request; do not interpret missing data as success.
+                  payload=get('/job-invocations?per_page=20')
+                  runs=payload.get('job_invocations')
+              if not isinstance(runs,list):
+                  print('Invocation list unavailable; recognized response fields:',[k for k in ('job_invocations','links','meta','app','message','id') if k in payload])
+                  sys.exit('Cannot establish scheduled invocation history')
+              selected=[r for r in runs if r.get('job_name')==name and r.get('deployment_id')==target and (r.get('trigger') or {}).get('type')=='SCHEDULE']
+              print('Scheduled invocations on current deployment:',len(selected))
+              valid=[r for r in selected if r.get('phase')=='SUCCEEDED' and r.get('started_at') and r.get('completed_at') and re.fullmatch(r'[0-9a-f-]{36}',r.get('id',''))]
+              if valid:
+                  r=max(valid,key=lambda x:x.get('completed_at',''))
+                  i=r['id']
+                  print(json.dumps({'invocation_id':i,'phase':'SUCCEEDED','trigger':'SCHEDULE','started_at':r['started_at'],'completed_at':r['completed_at']}))
+                  p='/jobs/'+name+'/invocations/'+i+'/logs?type=JOB_INVOCATION&follow=false&tail_lines=1000&deployment_id='+target
+                  resp=get(p)
+                  logs=resp.get('logs',resp)
+                  urls=logs.get('historic_urls') or []
+                  print('Invocation archived log URLs:',len(urls),'live URL present:',bool(logs.get('live_url')))
+                  # URLs are sensitive. Do not print them or forward the DO bearer token.
+                  parts=[]
+                  for u in urls:
+                      if not isinstance(u,str) or urllib.parse.urlparse(u).scheme!='https': sys.exit('Unexpected log URL protocol')
+                      try:
+                          with urllib.request.urlopen(urllib.request.Request(u),timeout=30) as f: parts.append(f.read(2000000).decode('utf-8','replace'))
+                      except Exception: sys.exit('Archived log retrieval failed; URL suppressed')
+                  evidence='\n'.join(parts)
+                  # Emit only allowlisted diagnostic markers, never raw runtime log content.
+                  marker_count=len(re.findall(r'\[dispatcher\] dry-run ',evidence))
+                  summaries=re.findall(r'\[dispatcher\] summary (\{[^\r\n]*?\})',evidence)
+                  clean=[]
+                  for item in summaries:
+                      try:
+                          data=json.loads(item)
+                          if set(data)=={'ran','skipped','failed','deferred'} and all(type(v) is int and v>=0 for v in data.values()): clean.append(data)
+                      except Exception: pass
+                  print(json.dumps({'dry_run_marker_count':marker_count,'dispatcher_summaries':clean}))
+                  if marker_count>0 and clean and all(x['failed']==0 for x in clean):
+                      print('SCHEDULED_DRY_RUN_LOG_EVIDENCE=true; reconcile ledger separately')
                       sys.exit(0)
-                  if any(r.get('phase') in ('FAILED','CANCELED','CANCELLED','ERROR') for r in dry): sys.exit('Dry run failed; existing web scheduler unchanged')
-              if pending.get('phase') in ('ERROR','FAILED','CANCELED','CANCELLED'): sys.exit('Deployment failed')
+                  sys.exit('Successful invocation metadata found but complete non-publishing log evidence unavailable')
+              if any(r.get('phase') in ('FAILED','ERROR','CANCELED','CANCELLED') for r in selected): sys.exit('Scheduled invocation did not succeed')
               time.sleep(30)
-          sys.exit('Dry-run validation window expired; no production schedule changes')
+          sys.exit('No qualifying invocation captured; no production changes')
           PY
