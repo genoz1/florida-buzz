@@ -354,11 +354,16 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
       maxWidth: 48,
     });
     const { titleLines, blurbLine } = agendaRowLayout(f.white32, topic, textW);
-    const rows = [...titleLines, ...(blurbLine ? [blurbLine] : [])];
-    const top = rows.length > 1 ? y + 8 : y + 32;
-    rows.forEach((line, row) => {
+    const top = titleLines.length > 1 || blurbLine ? y + 8 : y + 32;
+    titleLines.forEach((line, row) => {
       image.print({ font: f.white32, x: textX, y: top + row * 44, text: line, maxWidth: textW });
     });
+    if (blurbLine) {
+      const layer = new Jimp({ width: textW, height: 48, color: 0x00000000 });
+      layer.print({ font: f.white32, x: 0, y: 0, text: blurbLine, maxWidth: textW });
+      layer.opacity(0.7);
+      image.composite(layer, textX, top + 44);
+    }
   });
 
   const footerText = normalize(footer) || 'FLORIDA BUZZ: DISNEY WORLD';

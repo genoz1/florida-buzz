@@ -234,7 +234,7 @@ function objectPhrases(text) {
     const noun = words.slice(-nounLength);
     const mods = words.slice(0, -nounLength);
     let keep = mods.length;
-    while (keep > 0 && !WEAK_MODIFIER.test(mods[keep - 1]) && !STOP.has(mods[keep - 1]) && !/(ing|er)$/.test(mods[keep - 1])) keep -= 1;
+    while (keep > 0 && !WEAK_MODIFIER.test(mods[keep - 1]) && !STOP.has(mods[keep - 1]) && !/(ing|er|s|ward|wards|foot|feet)$/.test(mods[keep - 1])) keep -= 1;
     words = [...mods.slice(keep), ...noun];
     const phrase = words.join(' ');
     if (phrase.length < 4) continue;
@@ -293,8 +293,8 @@ function fallbackShots({ story = '', sources = [], headline = '', avoid = [] } =
   const evidence = storyEvidence(story, sources);
   const sourceText = sources.map((s) => `${s.title}. ${s.summary || ''}`).join('. ');
   const summaryText = sources.map((s) => s.summary || '').join(' ');
-  const sourceLocation = locationFor(sourceText);
-  const location = sourceLocation !== 'Disney World Resort' ? sourceLocation : locationFor(story);
+  const storyLocation = locationFor(story);
+  const location = storyLocation !== 'Disney World Resort' ? storyLocation : locationFor(sourceText);
   const lighting = lightingFor(`${sourceText} ${String(story).slice(0, 500)}`);
   const people = likelyPeople(evidence);
   const blocked = [...avoid, ...people];
@@ -314,7 +314,7 @@ function fallbackShots({ story = '', sources = [], headline = '', avoid = [] } =
   };
 
   const isPark = (n) => PARKS.some(([re]) => re.test(n) && n.split(' ').length <= 3);
-  const names = namedPhrases(`${summaryText}. ${story}`)
+  const names = namedPhrases(normalizeDestination(`${summaryText}. ${story}`).replace(/\bWalt Disney(?:['’]s)?\s+[A-Z]\w*/g, ''))
     .filter((n) => n.includes(' ') && n.split(' ').length <= 5 && !/^Disney['’]?s? (Resort|Hotel|Park)/i.test(n))
     .filter((n) => !isPark(n) && !mentionsAvoided(n, blocked) && !PERSON_CUE.test(n))
     .filter((n) => PLACE_WORD.test(n.split(' ').pop()) || /^(Art of|World of)\b/.test(n));
@@ -323,11 +323,14 @@ function fallbackShots({ story = '', sources = [], headline = '', avoid = [] } =
     .filter((o) => !mentionsAvoided(o, blocked) && !parkWords.test(o))
     .filter((o) => !/^(food|meal|menu|ride|rides|attraction|attractions|hotel|rooms?|shop|store|building|collection|sign|signage|labels?|model|models|tree|trees|lights|bar|pool|counter|entrance|track|construction|display|exhibit|transport|transportation|ears|bags?|hats?|shirts?)$/.test(o));
 
+  const sentences = String(story).split(/(?<=[.!?])\s+/);
   const contextOf = (phrase) => {
-    const at = String(story).toLowerCase().indexOf(phrase.toLowerCase());
-    if (at < 0) return location;
-    const near = locationFor(String(story).slice(Math.max(0, at - 120), at + phrase.length));
-    return near === 'Disney World Resort' ? location : near;
+    const i = sentences.findIndex((sentence) => sentence.toLowerCase().includes(phrase.toLowerCase()));
+    for (let k = i; k >= 0 && k > i - 4; k -= 1) {
+      const near = locationFor(sentences[k]);
+      if (near !== 'Disney World Resort') return near;
+    }
+    return location;
   };
   const venue = names.find((n) => /\b(resort|hotel|inn|lodge|marketplace|mercantile|gallery|theatre|theater|pavilion|restaurant|cafe|café|lounge|museum|shop|store)\b/i.test(n) || /^Art of\b/.test(n));
   const isResort = (n) => /\b(resort|hotel|inn|lodge)\b/i.test(n);
@@ -336,13 +339,24 @@ function fallbackShots({ story = '', sources = [], headline = '', avoid = [] } =
   else if (objects[0]) push(objects[0], contextOf(objects[0]));
   for (const object of objects.slice(1, 4)) push(object, venue && isResort(venue) ? venue : contextOf(object));
   for (const name of names.slice(0, 2)) push(name, isResort(name) ? 'Disney World Resort' : contextOf(name));
-  if (candidates.length < 2) {
+  if (candidates.length < 3) {
     const head = objectPhrases(String(headline || '').toLowerCase())[0];
     if (head && !candidates.length) push(head);
-    push(`an attraction entrance at ${location}`);
-    push(`a walkway view of ${location}`);
+    if (candidates[0]) {
+      const lead = candidates[0];
+      candidates.push(makeShot({ ...lead, subject: `wide view of ${lead.subject}`, prompt: `A wider view showing ${lead.subject} in its surroundings.` }));
+      candidates.push(makeShot({ ...lead, subject: `close detail of ${lead.subject}`, prompt: `A closer view of ${lead.subject}.` }));
+    } else {
+      push(`an attraction entrance at ${location}`);
+      push(`a walkway view of ${location}`);
+    }
   }
-  return distinctShots(candidates);
+  const shots = distinctShots(candidates);
+  for (const candidate of candidates) {
+    if (shots.length >= 3) break;
+    if (!shots.some((shot) => shot.subject === candidate.subject)) shots.push(candidate);
+  }
+  return shots;
 }
 
 function shotPrompt(shot, { correction = '' } = {}) {
@@ -433,7 +447,39 @@ function validDescription(value, headline) {
   return text;
 }
 
+const str = { type: 'string' };
+const BRIEF_SCHEMA = {
+  name: 'podcast_still_brief',
+  schema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['headline', 'description', 'avoid', 'shots'],
+    properties: {
+      headline: str,
+      description: str,
+      avoid: { type: 'array', items: str },
+      shots: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['subject', 'location', 'lighting', 'prompt'],
+          properties: {
+            subject: str,
+            location: str,
+            lighting: { type: 'string', enum: Object.keys(LIGHTING) },
+            prompt: str,
+          },
+        },
+      },
+    },
+  },
+};
+
 async function askWriter(aiText, system, payload, maxTokens = 1800) {
+  if (typeof aiText.generateStructuredText === 'function') {
+    return aiText.generateStructuredText(system, JSON.stringify(payload), BRIEF_SCHEMA, maxTokens);
+  }
   const raw = await aiText.generateText(system, JSON.stringify(payload), maxTokens);
   return parseJson(raw);
 }
