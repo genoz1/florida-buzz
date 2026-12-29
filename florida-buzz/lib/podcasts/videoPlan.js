@@ -221,7 +221,10 @@ function buildScenePlan({
       let introDuration = segment.durationSeconds * (Math.max(1, split.introWords) / words);
       const openTimes = alignment?.segments?.[segment.slug];
       if (openTimes && split.agendaWords > 0 && openTimes[split.introWords] != null) {
-        introDuration = Math.min(segment.durationSeconds - 1, Math.max(0.5, openTimes[split.introWords] - segmentStart));
+        introDuration = Math.min(Math.max(0.5, segment.durationSeconds - 1), Math.max(0.5, openTimes[split.introWords] - segmentStart));
+      }
+      if (split.agendaWords > 0 && segment.durationSeconds > 2) {
+        introDuration = Math.min(introDuration, segment.durationSeconds - 1);
       }
       coverSeconds += introDuration;
       if (coverSeconds > 0) {
@@ -229,7 +232,7 @@ function buildScenePlan({
         coverSeconds = 0;
       }
       if (split.agendaWords > 0) {
-        scenes.push({ kind: 'agenda', durationSeconds: Math.max(1, segment.durationSeconds - introDuration), label: 'Today’s topics' });
+        scenes.push({ kind: 'agenda', durationSeconds: Math.max(0.1, segment.durationSeconds - introDuration), label: 'Today’s topics' });
       }
       return;
     }
