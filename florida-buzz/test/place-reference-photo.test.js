@@ -308,22 +308,19 @@ test('Remy ride props reject Spaceship Earth; Dining Plan rejects Main Street st
   assert.equal(/\bentrance railroad station\b/i.test(diningQuery), false);
 });
 
-test('video pipeline requires verified v6 article-first stills and blocks incomplete publish', () => {
+test('video pipeline requires verified v6 brief-based stills and blocks incomplete publish', () => {
   const source = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoPipeline.js'), 'utf8');
   assert.match(source, /youtube-visuals\/v6\//);
-  assert.match(source, /findPlaceReferencePhoto/);
-  assert.match(source, /editImageFromReference/);
-  assert.match(source, /tryGenerateSpecificSubjectStill|ai_specific_subject/);
-  assert.match(source, /tryGenerateSpecificSubjectStill|ai_specific_subject/);
-  assert.match(source, /buildSpecificSubjectPrompt/);
+  assert.doesNotMatch(source, /findPlaceReferencePhoto|editImageFromReference/);
+  assert.match(source, /ai_specific_subject/);
+  assert.match(source, /shotPrompt/);
   assert.match(source, /inspectStillBuffer/);
   assert.doesNotMatch(source, /article_ai_as_is/);
   assert.doesNotMatch(source, /reference_photo_unverified/);
   assert.doesNotMatch(source, /forceGenerateSubjectStill/);
-  assert.match(source, /PODCAST_YOUTUBE_PHOTOREAL_STYLE/);
+  assert.match(source, /STILL_STYLE/);
   assert.match(source, /prepareAllTopicStills/);
   assert.match(source, /stills_incomplete/);
-  assert.match(source, /withReferencePrompt/);
   assert.equal(/Using story title card/.test(source), false);
 });
 

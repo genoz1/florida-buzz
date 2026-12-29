@@ -50,7 +50,8 @@ test('a story-3 Animal Kingdom evening safari passage cannot be planned as entra
   for (const still of story3) {
     const text = `${still.label} ${still.prompt} ${still.passage}`;
     assert.match(still.passage, /Animal Kingdom|safari|evening hours/i);
-    assert.match(still.prompt, /Animal Kingdom safari|evening/i);
+    assert.match(still.prompt, /safari at Disney's Animal Kingdom/i);
+    assert.match(still.prompt, /evening|nighttime/i);
     assert.doesNotMatch(text, /turnstile|ticket entrance|entrance gates/i);
   }
 
@@ -85,7 +86,7 @@ test('a story-3 Animal Kingdom evening safari passage cannot be planned as entra
   const plannedTopic = topics.find((topic) => topic.slug === 'story-3');
   assert.ok(plannedTopic);
   assert.equal(plannedTopic.prompts.some((prompt) => /turnstile|ticket gates/i.test(prompt)), false);
-  assert.match(plannedTopic.prompts.join(' '), /Animal Kingdom safari|evening/i);
+  assert.match(plannedTopic.prompts.join(' '), /safari at Disney's Animal Kingdom/i);
 });
 
 test('premier pass and Christmas parade prompts ask for a plainer park scene', () => {
@@ -94,12 +95,13 @@ test('premier pass and Christmas parade prompts ask for a plainer park scene', (
   const parade = planned.stills.find((still) => still.segmentSlug === 'story-5');
   assert.ok(premier && parade);
 
-  assert.match(premier.prompt, /plain, uncrowded|without a crowd/i);
+  assert.match(premier.prompt, /No posed people, crowds/);
   assert.doesNotMatch(premier.prompt, /turnstile|identifiable guests posing/i);
-  assert.match(premier.prompt, /No crowds of identifiable guests/);
+  assert.doesNotMatch(premier.prompt, /Narration segment/);
 
-  assert.match(parade.prompt, /plain Magic Kingdom parade-route/i);
-  assert.match(parade.prompt, /No costumes, characters, or performers as the central subject/);
+  assert.match(parade.prompt, /parade/i);
+  assert.match(parade.prompt, /Magic Kingdom/);
+  assert.match(parade.prompt, /costumes, or characters/);
   assert.doesNotMatch(parade.prompt, /costume lineup|character performers as the hero/i);
 
   const rejectedPremier = buildSpecificSubjectPrompt({
