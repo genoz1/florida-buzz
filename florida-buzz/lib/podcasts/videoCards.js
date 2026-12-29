@@ -123,6 +123,23 @@ function shortAgendaBlurb(text, { maxChars = 32, maxWords = 5 } = {}) {
   return line || words[0].slice(0, maxChars);
 }
 
+/** Lay out one menu row. The headline is never cut; a subtitle appears only when it fits. */
+function agendaRowLayout(font, topic = {}, width = 820) {
+  const title = normalize(topic.title) || 'Disney World Update';
+  const titleLines = linesThatFit(font, title, width, 2);
+  const description = normalize(topic.description || '');
+  const category = normalize(String(topic.category || '').replace(/-/g, ' '));
+  const usable = description
+    && description.toLowerCase() !== title.toLowerCase()
+    && description.toLowerCase() !== category.toLowerCase()
+    && !/^disney[ -]world[ -]news$/i.test(description);
+  const blurb = usable && titleLines.length === 1 && shortAgendaBlurb(description) === description.replace(/-/g, ' ')
+    ? description
+    : '';
+  const blurbLine = blurb && measureText(font, blurb) <= width ? blurb : '';
+  return { titleLines, blurbLine };
+}
+
 function eyebrowFromCategory(category, label) {
   const raw = normalize(category || label || 'Disney World')
     .replace(/-/g, ' ')
@@ -312,48 +329,36 @@ async function renderAgendaCard({ coverBuffer, topics, footer = '' } = {}) {
 
   await printGoldText(image, {
     font: f.white32,
-    x: 980,
+    x: 920,
     y: 110,
     text: "TODAY'S DISNEY WORLD ROUNDUP",
     maxWidth: 820,
   });
-  image.print({ font: f.white64, x: 980, y: 160, text: "What's in this episode", maxWidth: 860 });
+  image.print({ font: f.white64, x: 920, y: 160, text: "What's in this episode", maxWidth: 860 });
 
   const list = (topics || []).slice(0, 6);
-  const cardW = 820;
-  const cardH = 96;
+  const cardX = 900;
+  const cardW = 940;
+  const cardH = 100;
+  const textX = cardX + 96;
+  const textW = cardW - 120;
   list.forEach((topic, index) => {
-    const y = 280 + index * 112;
-    image.composite(roundedCard(cardW, cardH, 0x0d2740ff, 0x2a4d6dff), 960, y);
-    fillCircle(image, 1010, y + Math.round(cardH / 2), 22, COLORS.coral);
+    const y = 276 + index * 116;
+    image.composite(roundedCard(cardW, cardH, 0x0d2740ff, 0x2a4d6dff), cardX, y);
+    fillCircle(image, cardX + 50, y + Math.round(cardH / 2), 22, COLORS.coral);
     image.print({
       font: f.white32,
-      x: 986,
-      y: y + 30,
+      x: cardX + 26,
+      y: y + 32,
       text: { text: String(index + 1), alignmentX: HorizontalAlign.CENTER },
       maxWidth: 48,
     });
-    const title = linesThatFit(f.white32, topic.title, 680, 1)[0] || 'Disney World Update';
-    const blurb = shortAgendaBlurb(topic.description || topic.category || '');
-    const blurbLine = blurb && blurb.toLowerCase() !== title.toLowerCase()
-      ? linesThatFit(f.white32, blurb, 680, 1)[0]
-      : '';
-    image.print({
-      font: f.white32,
-      x: 1060,
-      y: y + (blurbLine ? 12 : 30),
-      text: title,
-      maxWidth: 680,
+    const { titleLines, blurbLine } = agendaRowLayout(f.white32, topic, textW);
+    const rows = [...titleLines, ...(blurbLine ? [blurbLine] : [])];
+    const top = rows.length > 1 ? y + 8 : y + 32;
+    rows.forEach((line, row) => {
+      image.print({ font: f.white32, x: textX, y: top + row * 44, text: line, maxWidth: textW });
     });
-    if (blurbLine) {
-      image.print({
-        font: f.white32,
-        x: 1060,
-        y: y + 56,
-        text: blurbLine,
-        maxWidth: 680,
-      });
-    }
   });
 
   const footerText = normalize(footer) || 'FLORIDA BUZZ: DISNEY WORLD';
@@ -525,6 +530,7 @@ async function renderThumbnailFrame(imageBuffer, { label, category } = {}) {
 }
 
 module.exports = {
+  agendaRowLayout,
   COVER_INTRO_CAPTION,
   HEIGHT,
   LIKE_SUBSCRIBE_CARD_PATH,

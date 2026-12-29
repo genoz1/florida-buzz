@@ -13,33 +13,33 @@ const {
   describeImageApiError,
   diagnosticFieldsFrom,
   formatStillError,
+  isModerationKind,
   shouldReuseExistingStill,
   shouldStopAutomaticStillGeneration,
   stillFailureReason,
 } = require('../imageApiErrors');
 const { probeMp3DurationSec } = require('./audioPipeline');
-const { buildScenePlan, storyHeadline } = require('./videoPlan');
+const { buildScenePlan } = require('./videoPlan');
 const {
   planStillsFromScript,
   reconcileStillsBoardItems,
   stillMatchesPlan,
 } = require('./stillsScriptPlan');
 const {
-  broadenVisualPrompt,
-  buildSpecificSubjectPrompt,
-  passageSceneDirection,
-  promptFitsPassage,
-  hardenPlacePrompt,
-  PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS,
-} = require('./videoVisuals');
-const {
-  extractSpecificSubject,
-  findPlaceReferencePhoto,
-  looksLikePeoplePrimaryText,
-  referenceMatchesSubject,
-  referenceReviewQuestion,
-  withReferencePrompt,
-} = require('./placeReferencePhoto');
+  BRIEF_VERSION,
+  STILL_REVIEW_INSTRUCTIONS,
+  STILL_SIZE,
+  STILL_STYLE,
+  overlap,
+  reviewQuestion,
+  safeCorrection,
+  shotPrompt,
+  shotsForStill,
+  writeAlternateShots,
+  writeDirectedShots,
+  writeStoryBrief,
+} = require('./stillBriefs');
+const { alignCaptions } = require('./captionAlignment');
 const {
   fitCoverFrame,
   renderAgendaCard,
@@ -218,84 +218,100 @@ function parseJsonObject(value) {
   }
 }
 
-function promptForRejectedStill(scene, direction = '') {
-  const passage = String(scene?.passage || scene?.caption || '').replace(/\s+/g, ' ').trim();
-  const note = String(direction || '').replace(/\s+/g, ' ').trim();
-  return buildSpecificSubjectPrompt({
-    label: scene?.label || '',
-    category: scene?.category || '',
-    direction: note,
-    prompt: scene?.prompt || '',
-    narration: passage,
+const MAX_STILL_ATTEMPTS = 5;
+
+function briefKeyOf(scene) {
+  return scene.briefKey || scene.storyKey || `${scene.segmentSlug}:${scene.planLabel || scene.label || ''}`;
+}
+
+function storyOf(scene) {
+  const story = String(scene.story || scene.passage || scene.caption || '').trim();
+  const label = String(scene.planLabel || scene.label || '').trim();
+  if (scene.story) return story;
+  return [label, story].filter(Boolean).join('. ');
+}
+
+function usableBrief(brief, scene) {
+  return Boolean(brief && brief.version === BRIEF_VERSION && brief.story_key === briefKeyOf(scene)
+    && Array.isArray(brief.shots) && brief.shots.length);
+}
+
+function storedBriefs(items = []) {
+  const briefs = new Map();
+  for (const item of items || []) {
+    const brief = item?.visual_brief;
+    if (brief?.story_key && brief.version === BRIEF_VERSION && brief.shots?.length) briefs.set(brief.story_key, brief);
+  }
+  return briefs;
+}
+
+async function briefForScene(scene, { aiText, episode, briefs }) {
+  const key = briefKeyOf(scene);
+  const known = briefs?.get(key);
+  if (usableBrief(known, scene) && (known.origin !== 'fallback' || !aiText?.generateText || briefs.fresh?.has(key))) return known;
+  const brief = await writeStoryBrief({
+    aiText,
+    story: storyOf(scene),
+    sources: scene.storySources || [],
+    storyKey: key,
+    episodeTitle: episode?.title || '',
   });
+  if (briefs) {
+    briefs.set(key, brief);
+    briefs.fresh = briefs.fresh || new Set();
+    briefs.fresh.add(key);
+  }
+  return brief;
 }
 
-function groundedTitle(candidate, passage, fallback) {
-  const title = storyHeadline(candidate, '');
-  if (!title) return fallback;
-  const hay = String(passage || '').toLowerCase();
-  const words = title.toLowerCase().split(/\s+/).filter((word) => word.length > 3);
-  if (words.length && words.every((word) => hay.includes(word))) return title;
-  return fallback;
-}
-
-async function planTopicVisuals({ episode, aiText, sources = [], imagesPerTopic = 2 }) {
-  const planned = planStillsFromScript({
+/** Menu headlines and descriptions for each story, from the stored or newly written briefs. */
+async function planTopicVisuals({ episode, aiText, sources = [], imagesPerTopic = 2, stillPlan = null, briefs = new Map() }) {
+  const planned = stillPlan || planStillsFromScript({
     scriptText: episode.script_text || '',
     sources,
     imagesPerTopic,
   });
-  const fallbackTopics = () => planned.topics;
-  if (!planned.topics.length || !aiText?.generateText) return fallbackTopics();
-  // The script plan is the source of truth. The model may only refine titles
-  // and prompts for subjects already found in the narration.
-  const evidence = planned.stills.map((still) => ({
-    slug: still.segmentSlug,
-    imageIndex: still.imageIndex,
-    subject: still.subject,
-    transcript: String(still.passage || '').slice(0, 700),
-  }));
-  const system = `You plan accurate cinematic illustrated visuals for the Florida Buzz Disney World news podcast YouTube episode.
-Return strict JSON only (no markdown): {"topics":[{"slug":"story-1","title":"short on-screen topic title","description":"max 5 words, under 32 characters","category":"stable-reusable-category","prompts":["prompt 1","prompt 2"]}]}.
-Each title is a 2-6 word headline of the place or subject already named in that still's transcript. Never introduce a subject that is absent from the transcript, even if it appeared in research notes or a mismatched headline.
-Keep each description to at most 5 words and 32 characters so it fits one agenda-menu line. End on a real noun or verb — never on for/to/the/a/of. Use one prompt per planned still. Each prompt is ONE sentence naming the ONE real Walt Disney World subject from that narration passage, as a plainer park scene. Prefer the story's specific product, holiday display, food, merchandise, attraction, or resort setting — never substitute a generic Magic Kingdom Christmas postcard, Main Street train station, entrance turnstiles, or Cinderella Castle when the story is about something more specific (e.g. a gingerbread giraffe display, Animal Kingdom evening safari hours). Never people panels, crowds of identifiable guests, or costumes as the central subject. Style: photorealistic travel photo intent, natural daylight unless the passage is at night, NO yellow cast. Never celebrities/named characters/unknown panelists. Never mashups or invented attractions. No readable text. Escape all quotes inside strings. Use the transcript only as evidence.
-Geography locks: Magic Kingdom ticket machines are at the entrance before the railroad bridge — never on Main Street with the castle. BoardWalk is pedestrian wood only. runDisney on park paths only. Contemporary monorail THROUGH the A-frame.`;
-  const user = JSON.stringify({ episodeTitle: episode.title, stills: evidence });
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    try {
-      const raw = await aiText.generateText(system, user, attempt === 1 ? 2200 : 1600);
-      const parsed = parseJsonObject(raw);
-      const topics = Array.isArray(parsed.topics) ? parsed.topics : [];
-      if (!topics.length) throw new Error('Topic planner returned empty topics');
-      return planned.topics.map((topic) => {
-        const aiTopic = topics.find((entry) => entry && entry.slug === topic.slug) || {};
-        const topicPassage = planned.stills
-          .filter((still) => still.segmentSlug === topic.slug)
-          .map((still) => still.passage)
-          .join(' ');
-        const topicStills = planned.stills.filter((still) => still.segmentSlug === topic.slug);
-        const prompts = Array.isArray(aiTopic.prompts) ? aiTopic.prompts.filter(Boolean) : [];
-        return {
-          ...topic,
-          title: groundedTitle(aiTopic.title, topicPassage, topic.title),
-          description: String(aiTopic.description || topic.description || '').replace(/\s+/g, ' ').trim(),
-          category: String(aiTopic.category || topic.category || 'disney-world-news').trim() || 'disney-world-news',
-          prompts: topic.prompts.map((prompt, index) => {
-            const stillPassage = topicStills[index]?.passage || topicPassage;
-            const candidate = prompts[index] || prompt;
-            return promptFitsPassage(candidate, stillPassage) ? candidate : prompt;
-          }),
-        };
-      });
-    } catch (err) {
-      console.warn(`[podcasts] Topic visual planner attempt ${attempt} failed: ${err.message}`);
-      if (attempt === 2) {
-        console.warn('[podcasts] Continuing YouTube render with script-derived story titles (planner JSON unusable)');
-        return fallbackTopics();
-      }
+  const topics = [];
+  for (const topic of planned.topics) {
+    const stills = planned.stills.filter((still) => still.segmentSlug === topic.slug);
+    const written = [];
+    for (const still of stills) written.push(await briefForScene(still, { aiText, episode, briefs }));
+    const lead = written[0];
+    if (lead?.origin === 'fallback' && aiText?.generateText) {
+      console.warn(`[podcasts] Continuing YouTube render with script-derived story titles for ${topic.slug}`);
     }
+    topics.push({
+      ...topic,
+      title: lead?.headline || topic.title,
+      description: lead?.description || '',
+      fromBrief: true,
+      prompts: stills.map((still, i) => {
+        const shot = shotsForStill(written[i], still.shotIndex ?? still.imageIndex)[0];
+        return shot ? shotPrompt(shot) : still.prompt;
+      }),
+    });
   }
-  return fallbackTopics();
+  return topics;
+}
+
+function isFatalImageError(diagnostics) {
+  const status = Number(diagnostics?.httpStatus || 0);
+  const text = `${diagnostics?.code || ''} ${diagnostics?.type || ''} ${diagnostics?.message || ''}`;
+  return status === 401 || status === 403 || /insufficient_quota|billing|invalid_api_key|incorrect api key/i.test(text);
+}
+
+function isUnsupportedSize(diagnostics) {
+  return Number(diagnostics?.httpStatus) === 400 && /\bsize\b/i.test(`${diagnostics?.code || ''} ${diagnostics?.message || ''}`);
+}
+
+function triedSubjects(item) {
+  return (item?.generation_attempts || []).map((attempt) => attempt.subject).filter(Boolean);
+}
+
+function blockedSubjects(item) {
+  return (item?.generation_attempts || [])
+    .filter((attempt) => isModerationKind(attempt.outcome))
+    .map((attempt) => attempt.subject);
 }
 
 function createVideoPipeline({
@@ -307,11 +323,12 @@ function createVideoPipeline({
   deps = {},
 } = {}) {
   const generateValidated = deps.generateValidatedImageResult || generateValidatedImageResult;
-  const lookupReference = deps.findPlaceReferencePhoto || findPlaceReferencePhoto;
   const validateImage = deps.validateGeneratedImage || null;
   const generateStillImage = deps.generateImage || null;
-  const editStillImage = deps.editImageFromReference || null;
   const resolveScenePlan = deps.resolveScenePlan || null;
+  const alignAudio = deps.alignCaptions || alignCaptions;
+  const retryDelayMs = deps.retryDelayMs ?? (deps.generateValidatedImageResult ? 0 : 4000);
+  const wait = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
   async function findAsset(storagePath) {
     if (!supabase) return null;
     const { data, error } = await supabase.from('podcast_assets').select('*').eq('storage_path', storagePath).limit(1);
@@ -343,23 +360,18 @@ function createVideoPipeline({
     return img.getBuffer('image/png');
   }
 
-  async function reviewStillBuffer(buffer, scene, reference) {
+  async function reviewStillBuffer(buffer, scene, shot) {
     const { validateGeneratedImage, assertCompletedReview } = require('../imageValidation');
     const validate = validateImage || validateGeneratedImage;
     try {
       const review = assertCompletedReview(
         await validate(buffer, {
           title: scene.label,
-          subject: scene.label,
-          location: 'Walt Disney World Resort',
+          subject: shot.subject,
+          location: shot.location,
           slug: scene.visualKey,
-          reviewInstructions: PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS,
-          reviewQuestion: referenceReviewQuestion({
-            label: scene.label,
-            category: scene.category,
-            reference,
-            narration: scene.caption || scene.prompt || '',
-          }),
+          reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
+          reviewQuestion: reviewQuestion(shot),
         })
       );
       const ok = review?.acceptable === true && Array.isArray(review.issues) && review.issues.length === 0;
@@ -368,11 +380,11 @@ function createVideoPipeline({
         correction: String(review?.correction || review?.issues?.join('; ') || '').slice(0, 500),
       };
     } catch (err) {
-      return { ok: false, correction: `review_unavailable: ${err.message}` };
+      return { ok: false, unavailable: true, correction: `review_unavailable: ${err.message}` };
     }
   }
 
-  async function finalizeGeneratedStill(buffer, source) {
+  async function finalizeGeneratedStill(buffer, source, shot) {
     const decoded = await inspectStillBuffer(buffer);
     if (!decoded.ok) {
       return {
@@ -381,7 +393,7 @@ function createVideoPipeline({
         errorKind: IMAGE_ERROR_KINDS.IMAGE_RELEVANCE,
       };
     }
-    const photo = await applyStillColorFix(buffer);
+    const photo = shot?.lighting === 'daylight' ? await applyStillColorFix(buffer) : buffer;
     const ready = await inspectStillBuffer(photo);
     if (!ready.ok) {
       return {
@@ -393,141 +405,22 @@ function createVideoPipeline({
     return { buffer: photo, source };
   }
 
-  async function referenceMayInformGeneration(reference, scene) {
-    if (!reference?.buffer) return null;
-    if (
-      reference.subjectKind === 'people'
-      || looksLikePeoplePrimaryText(reference.title, reference.query, reference.credit, scene.label)
-    ) {
-      console.warn(`[podcasts] Reference photo is people-primary for ${scene.label}; generating from the story instead`);
-      return null;
-    }
-    const decoded = await inspectStillBuffer(reference.buffer);
-    if (!decoded.ok) {
-      console.warn(`[podcasts] Reference photo failed decode for ${scene.label}: ${decoded.reason}`);
-      return null;
-    }
-    const reviewed = await reviewStillBuffer(reference.buffer, scene, reference);
-    if (!reviewed.ok) {
-      console.warn(
-        `[podcasts] Reference photo cannot inform ${scene.label}: ${reviewed.correction || 'failed review'}`
-      );
-      return null;
-    }
-    return reference;
-  }
-
-  async function tryGenerateTopicStill(prompt, scene, reference) {
-    if (!reference?.buffer) {
-      return { rejected: true, correction: 'no_place_reference' };
-    }
+  /** Generate and review one shot exactly once. */
+  async function tryGenerateShot(scene, shot, { correction = '', size = STILL_SIZE } = {}) {
     let captured = null;
-    const { PODCAST_YOUTUBE_PHOTOREAL_STYLE } = require('./videoVisuals');
-    const editImageFromReference = editStillImage || require('../openai').editImageFromReference;
-    const lockedPrompt = withReferencePrompt(
-      hardenPlacePrompt(prompt, {
-        label: scene.label,
-        category: scene.category,
-      }),
-      reference
-    );
-    const result = await generateValidated(
-      lockedPrompt,
-      { title: scene.label, slug: scene.visualKey, subject: scene.label, location: 'Walt Disney World Resort' },
-      {
-        styleRequirements: PODCAST_YOUTUBE_PHOTOREAL_STYLE,
-        reviewInstructions: PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS,
-        reviewQuestion: referenceReviewQuestion({
-          label: scene.label,
-          category: scene.category,
-          reference,
-          narration: scene.caption || '',
-        }),
-        maxAttempts: 1,
-        generate: (text) =>
-          editImageFromReference(text, reference.buffer, {
-            quality: 'high',
-            mimeType: reference.mimeType || 'image/png',
-            inputFidelity: 'high',
-          }),
-        validate: validateImage || undefined,
-        store: async (buffer) => {
-          captured = buffer;
-          return `memory://candidate`;
-        },
-      }
-    );
-    if (result.status === 'accepted' && captured) {
-      return finalizeGeneratedStill(captured, 'ai_from_reference');
-    }
-    const classified = result.diagnostics || classifyImageApiFailure({
-      message: result.error || result.correction || result.status,
-      kind: result.status === 'rejected' ? IMAGE_ERROR_KINDS.IMAGE_RELEVANCE : undefined,
-    });
-    if (result.status === 'rejected' && !result.diagnostics) {
-      classified.kind = IMAGE_ERROR_KINDS.IMAGE_RELEVANCE;
-    }
-    return {
-      rejected: true,
-      correction: result.correction || result.error || result.status,
-      errorKind: classified.kind,
-      diagnostics: classified,
-    };
-  }
-
-  /**
-   * Generate an original photoreal still for the story subject.
-   * Review must pass and the bytes must decode. Unverified or forced images
-   * are never returned as READY candidates.
-   */
-  async function tryGenerateSpecificSubjectStill(scene, {
-    direction = '',
-  } = {}) {
-    let captured = null;
-    const { PODCAST_YOUTUBE_PHOTOREAL_STYLE, isWeakGenericDirection } = require('./videoVisuals');
     const generateImage = generateStillImage || require('../openai').generateImage;
-    const effectiveDirection = isWeakGenericDirection(direction) ? '' : String(direction || '').trim();
-    const specificPrompt = buildSpecificSubjectPrompt({
-      label: scene.label,
-      category: scene.category,
-      direction: effectiveDirection,
-      prompt: scene.prompt,
-      narration: scene.caption || '',
-    });
-    const subject =
-      passageSceneDirection({
-        passage: scene.caption || scene.passage || '',
-        label: '',
-        prompt: scene.prompt,
-      })
-      || extractSpecificSubject(effectiveDirection, scene.caption || scene.passage || '', scene.prompt)
-      || scene.label
-      || 'story subject';
+    const prompt = shotPrompt(shot, { correction });
     let result;
     try {
       result = await generateValidated(
-        specificPrompt,
-        { title: scene.label, slug: scene.visualKey, subject, location: 'Walt Disney World Resort' },
+        prompt,
+        { title: scene.label, slug: scene.visualKey, subject: shot.subject, location: shot.location },
         {
-          styleRequirements: String(PODCAST_YOUTUBE_PHOTOREAL_STYLE)
-            .replace(/A real reference photograph[\s\S]*?not in the reference\.\s*/i, '')
-            .replace(/Tight subject lock[\s\S]*?preserving that subject\.\s*/i, (
-              'Tight subject lock (CRITICAL): the hero must be the exact story/admin subject — '
-              + 'not a substitute landmark.\n\n'
-            )),
-          reviewInstructions: PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS,
-          reviewQuestion:
-            `Podcast story title: ${String(scene.label || '').slice(0, 180)}\n`
-            + `Required subject: ${String(subject).slice(0, 180)}\n`
-            + (scene.caption ? `Narration segment: ${String(scene.caption).slice(0, 280)}\n` : '')
-            + (effectiveDirection ? `Admin direction: ${String(effectiveDirection).slice(0, 240)}\n` : '')
-            + 'PASS only if the still clearly depicts that specific subject (product/display/place/food/restaurant/venue), '
-            + 'looks photorealistic with neutral daylight (no yellow wash), is not blank, and is NOT a generic '
-            + 'Main Street train station / Cinderella Castle / Spaceship Earth substitute. '
-            + 'Do not accept an unknown guest as the central subject. '
-            + 'A close photoreal view of the named holiday display/product/restaurant is acceptable even without a stock reference photo.',
-          maxAttempts: 2,
-          generate: (text) => generateImage(text, { quality: 'high' }),
+          styleRequirements: STILL_STYLE,
+          reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
+          reviewQuestion: reviewQuestion(shot),
+          maxAttempts: 1,
+          generate: (text) => generateImage(text, { quality: 'high', size }),
           validate: validateImage || undefined,
           store: async (buffer) => {
             captured = buffer;
@@ -545,8 +438,17 @@ function createVideoPipeline({
         diagnostics,
       };
     }
+    const requestId = captured?.openaiRequestId || result.diagnostics?.requestId || null;
+    if (result.status === 'review_failed' && captured) {
+      // The image exists; only the review call failed. Review the same bytes again.
+      await wait(retryDelayMs);
+      const again = await reviewStillBuffer(captured, scene, shot);
+      if (again.ok) result = { ...result, status: 'accepted' };
+      else if (!again.unavailable) result = { ...result, status: 'rejected', correction: again.correction };
+    }
     if (result.status === 'accepted' && captured) {
-      return finalizeGeneratedStill(captured, 'ai_specific_subject');
+      const finished = await finalizeGeneratedStill(captured, 'ai_specific_subject', shot);
+      return { ...finished, prompt, requestId };
     }
     const classified = result.diagnostics || classifyImageApiFailure({
       message: result.error || result.correction || result.status,
@@ -556,13 +458,15 @@ function createVideoPipeline({
       classified.kind = IMAGE_ERROR_KINDS.IMAGE_RELEVANCE;
     }
     if (result.status === 'review_failed') {
-      classified.kind = IMAGE_ERROR_KINDS.IMAGE_RELEVANCE;
+      classified.kind = IMAGE_ERROR_KINDS.TEMPORARY_API;
     }
     return {
       rejected: true,
       correction: result.correction || result.error || result.status,
       errorKind: classified.kind,
       diagnostics: classified,
+      prompt,
+      requestId,
     };
   }
 
@@ -586,7 +490,7 @@ function createVideoPipeline({
     };
   }
 
-  async function acceptGeneratedStill(scene, storagePath, generated, reference = null) {
+  async function acceptGeneratedStill(scene, storagePath, generated) {
     if (!Buffer.isBuffer(generated?.buffer)) return null;
     const decoded = await inspectStillBuffer(generated.buffer);
     if (!decoded.ok) {
@@ -601,15 +505,15 @@ function createVideoPipeline({
       buffer: generated.buffer,
       storagePath,
       source: generated.source,
-      reference,
+      reference: null,
       reviewWarning: null,
     };
   }
 
   /**
-   * Build one original story still. Reference photographs may inform accuracy,
-   * but they never become the published still. A card is READY only after the
-   * generated image decodes and passes subject review.
+   * Build one original story still from its visual brief.
+   * A rejected shot gets one corrected retry. A blocked or twice-rejected shot
+   * is dropped and the next distinct subject from the same story is tried.
    */
   async function buildVerifiedTopicStill(scene, {
     episode,
@@ -617,126 +521,151 @@ function createVideoPipeline({
     forReview = false,
     direction = '',
     storagePath: storagePathOverride = null,
+    brief: givenBrief = null,
+    skip = [],
+    blocked = [],
   } = {}) {
     const storagePath =
       storagePathOverride
       || `youtube-visuals/v6/episodes/${safeSlug(episode.id)}/${safeSlug(scene.segmentSlug)}-${Number(scene.imageIndex) || 0}.png`;
-    if (!force) {
+    const brief = givenBrief || await briefForScene(scene, { aiText, episode, briefs: new Map() });
+    const story = storyOf(scene);
+    const sources = scene.storySources || [];
+    const note = String(direction || '').trim();
+    const index = Number(scene.shotIndex ?? scene.imageIndex) || 0;
+    const isBlocked = (shot) => blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase());
+
+    let queue = shotsForStill(brief, index, { skip }).filter((shot) => !isBlocked(shot));
+    if (note) {
+      const directed = await writeDirectedShots({ aiText, direction: note, brief, story, sources });
+      queue = [...directed, ...queue.filter((shot) => !directed.some((d) => d.subject === shot.subject))];
+    }
+
+    if (!force && queue[0]) {
       const existing = await findAsset(storagePath);
       if (existing?.public_url) {
         try {
           const cached = await fetchBuffer(existing.public_url);
           const decoded = await inspectStillBuffer(cached);
           if (decoded.ok) {
-            if (forReview) {
-              const reviewed = await reviewStillBuffer(cached, scene, null);
-              if (!reviewed.ok) {
-                console.warn(
-                  `[podcasts] Cached still failed subject review for ${storagePath}: ${reviewed.correction}`
-                );
-              } else {
-                console.log(`[podcasts] Reusing verified YouTube still ${storagePath}`);
-                return { ok: true, buffer: cached, storagePath, source: 'cached' };
-              }
-            } else {
+            const reviewed = forReview ? await reviewStillBuffer(cached, scene, queue[0]) : { ok: true };
+            if (reviewed.ok) {
               console.log(`[podcasts] Reusing verified YouTube still ${storagePath}`);
-              return { ok: true, buffer: cached, storagePath, source: 'cached' };
+              return { ok: true, buffer: cached, storagePath, source: 'cached', brief, shot: queue[0], prompt: shotPrompt(queue[0]), attempts: [] };
             }
+            console.warn(`[podcasts] Cached still failed subject review for ${storagePath}: ${reviewed.correction}`);
+          } else {
+            console.warn(`[podcasts] Cached still failed decode for ${storagePath}: ${decoded.reason}`);
           }
-          console.warn(`[podcasts] Cached still failed decode for ${storagePath}: ${decoded.reason}`);
         } catch (err) {
           console.warn(`[podcasts] Cached still unavailable for ${storagePath}: ${err.message}`);
         }
       }
     }
 
-    const note = String(direction || '').trim();
     console.log(
       `[podcasts] Building original YouTube still ${storagePath} for ${scene.label}`
       + (note ? ` (admin direction: ${note.slice(0, 120)})` : '')
     );
-    let reference = await lookupReference({
-      label: scene.label,
-      category: scene.category,
-      prompt: scene.prompt,
-      direction: note,
-      episodeId: episode.id,
-      store,
-      supabase,
-    });
-    if (
-      reference?.buffer
-      && !referenceMatchesSubject(reference, {
-        label: scene.label,
-        prompt: scene.prompt,
-        direction: note,
-        category: scene.category,
-      })
-    ) {
-      console.warn(
-        `[podcasts] Discarding mismatched reference for ${scene.label}: ${reference.title || reference.imageUrl}`
-      );
-      reference = null;
-    }
-    reference = await referenceMayInformGeneration(reference, scene);
+    const attempts = [];
+    const tried = [];
+    let askedForMore = false;
+    let size = STILL_SIZE;
+    let last = null;
+    let shot = null;
+    let correction = '';
+    let repeats = 0;
 
-    if (reference?.buffer) {
-      console.log(
-        `[podcasts] Using reference only to inform generation for ${scene.label}: ${reference.source}`
-        + (reference.imageOrigin ? `/${reference.imageOrigin}` : '')
-        + ` — ${reference.title || reference.imageUrl}`
-      );
-      const directedPrompt = note
-        ? `Admin-requested YouTube still. Follow this direction exactly: ${note}. `
-          + `Show that subject clearly. Original story context: ${scene.label}.`
-        : `${scene.prompt || scene.label}. Narration: ${String(scene.caption || '').slice(0, 280)}`;
-      const ai = await tryGenerateTopicStill(directedPrompt, scene, reference);
-      const accepted = await acceptGeneratedStill(scene, storagePath, ai, reference);
-      if (accepted) {
-        console.log(`[podcasts] Verified original still from reference guidance for ${scene.label}`);
-        return accepted;
+    while (attempts.length < MAX_STILL_ATTEMPTS) {
+      if (!shot) {
+        if (!queue.length && !askedForMore) {
+          askedForMore = true;
+          const more = await writeAlternateShots({ aiText, brief, story, sources, tried: [...tried, ...blocked, ...skip] });
+          queue.push(...more.filter((candidate) => !isBlocked(candidate)));
+          if (!queue.length && !attempts.length) {
+            queue.push(...shotsForStill(brief, index + 1).filter((candidate) => !isBlocked(candidate)));
+          }
+        }
+        shot = queue.shift() || null;
+        if (!shot) break;
+        tried.push(shot.subject);
+        correction = '';
+        repeats = 0;
       }
-      if (shouldStopAutomaticStillGeneration(ai.diagnostics || ai.errorKind)) {
-        console.error(
-          `[podcasts] STILL BLOCKED for ${scene.label}: ${ai.errorKind || 'moderation'}`
-          + (ai.diagnostics?.requestId ? ` request_id=${ai.diagnostics.requestId}` : '')
-        );
-        return failedStillResult(scene, storagePath, ai, ai.errorKind || 'output_moderation');
+      const result = await tryGenerateShot(scene, shot, { correction, size });
+      attempts.push({
+        subject: shot.subject,
+        location: shot.location,
+        lighting: shot.lighting,
+        outcome: result.rejected ? result.errorKind || IMAGE_ERROR_KINDS.GENERATION_FAILED : 'accepted',
+        detail: result.rejected ? String(result.correction || '').slice(0, 300) : '',
+        request_id: result.requestId || null,
+        at: new Date().toISOString(),
+      });
+      if (!result.rejected) {
+        const accepted = await acceptGeneratedStill(scene, storagePath, result);
+        if (accepted?.ok) {
+          console.log(`[podcasts] Original story still generated for ${scene.label}: ${shot.subject}`);
+          return { ...accepted, brief, shot, prompt: result.prompt, attempts };
+        }
+        return { ...(accepted || failedStillResult(scene, storagePath, result, 'image_unavailable')), brief, shot, prompt: result.prompt, attempts };
       }
-      console.warn(
-        `[podcasts] Reference-informed generation missed ${scene.label}; generating from the story subject (${ai.correction || 'rejected'})`
-      );
-    } else {
-      console.warn(
-        `[podcasts] No usable accuracy reference for ${scene.label}; generating an original story still`
-      );
+      last = { ...result, shot };
+      const kind = result.errorKind;
+      if (isFatalImageError(result.diagnostics)) break;
+      if (size === STILL_SIZE && isUnsupportedSize(result.diagnostics)) {
+        size = '1536x1024';
+        continue;
+      }
+      if (shouldStopAutomaticStillGeneration(result.diagnostics || kind)) {
+        // Never resend a blocked subject. Move to a different subject from the story.
+        console.warn(`[podcasts] Still subject blocked for ${scene.label}: ${shot.subject} (${kind})`);
+        const dropped = shot.subject;
+        queue = queue.filter((candidate) => overlap(candidate.subject, dropped) < 0.75);
+        shot = null;
+        continue;
+      }
+      if (kind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE) {
+        const fix = safeCorrection(result.correction, brief.avoid);
+        if (repeats === 0 && fix) {
+          repeats += 1;
+          correction = fix;
+          continue;
+        }
+        shot = null;
+        continue;
+      }
+      if (kind === IMAGE_ERROR_KINDS.TEMPORARY_API && repeats < 2) {
+        repeats += 1;
+        await wait(retryDelayMs * repeats);
+        continue;
+      }
+      shot = null;
     }
 
-    const specificAi = await tryGenerateSpecificSubjectStill(scene, { direction: note });
-    const acceptedSpecific = await acceptGeneratedStill(scene, storagePath, specificAi, null);
-    if (acceptedSpecific) {
-      console.log(`[podcasts] Original story still generated for ${scene.label}`);
-      return acceptedSpecific;
-    }
+    const failure = last || { correction: 'no_matching_subject_image', errorKind: IMAGE_ERROR_KINDS.IMAGE_RELEVANCE };
     console.error(
-      `[podcasts] STILL BLOCKED for ${scene.label}: ${specificAi.errorKind || specificAi.correction || 'generation_failed'}`
-      + (specificAi.diagnostics?.requestId ? ` request_id=${specificAi.diagnostics.requestId}` : '')
+      `[podcasts] STILL BLOCKED for ${scene.label}: ${failure.errorKind || failure.correction || 'generation_failed'}`
+      + (failure.diagnostics?.requestId ? ` request_id=${failure.diagnostics.requestId}` : '')
     );
-    return failedStillResult(
-      scene,
-      storagePath,
-      specificAi,
-      specificAi.correction || 'no_matching_subject_image'
-    );
+    return {
+      ...failedStillResult(scene, storagePath, failure, failure.correction || 'no_matching_subject_image'),
+      brief,
+      shot: failure.shot || null,
+      prompt: failure.prompt || '',
+      attempts,
+    };
   }
 
   async function prepareAllTopicStills(plan, { episode, force = false } = {}) {
     const topicScenes = plan.scenes.filter((scene) => scene.kind === 'topic');
     const prepared = new Map();
     const failures = [];
+    const briefs = new Map();
     for (const scene of topicScenes) {
       const key = `${scene.segmentSlug}:${Number(scene.imageIndex) || 0}`;
-      const result = await buildVerifiedTopicStill(scene, { episode, force });
+      const brief = await briefForScene(scene, { aiText, episode, briefs });
+      const result = await buildVerifiedTopicStill(scene, { episode, force, brief });
       if (!result.ok) {
         failures.push({
           key,
@@ -753,14 +682,21 @@ function createVideoPipeline({
 
   function stillItemFromScene(scene, result = {}) {
     const id = stillKey(scene.segmentSlug, scene.imageIndex);
+    const brief = result.brief || result.visual_brief || null;
+    const shot = result.shot || result.visual_shot || null;
     return {
       id,
       segment_slug: scene.segmentSlug,
       image_index: Number(scene.imageIndex) || 0,
-      label: scene.label,
-      subject: scene.subject || scene.label,
+      label: brief?.headline || result.label || scene.label,
+      subject: shot?.subject || result.subject || scene.subject || scene.label,
+      plan_label: scene.planLabel || scene.label,
+      story_key: scene.storyKey || '',
+      visual_brief: brief,
+      visual_shot: shot,
+      generation_attempts: result.attempts || result.generation_attempts || [],
       category: scene.category || '',
-      prompt: scene.prompt || '',
+      prompt: result.prompt || scene.prompt || '',
       caption: scene.caption || scene.passage || '',
       passage: scene.passage || scene.caption || '',
       source_title: scene.sourceTitle || '',
@@ -784,16 +720,15 @@ function createVideoPipeline({
     };
   }
 
-  async function plannedTopicMeta(episode) {
-    const sources = typeof store.listSources === 'function'
-      ? await store.listSources(episode.id).catch(() => [])
+  async function listEpisodeSources(episode) {
+    return typeof store.listSources === 'function'
+      ? store.listSources(episode.id).catch(() => [])
       : [];
-    return planTopicVisuals({
-      episode,
-      aiText,
-      sources,
-      imagesPerTopic: cfg.youtubeImagesPerTopic,
-    });
+  }
+
+  function bumperSecondsFor(episode) {
+    const measured = episode?.outline_json?.audio_intro_seconds;
+    return typeof measured === 'number' && measured >= 0 ? measured : cfg.youtubeIntroSeconds;
   }
 
   async function resolvePlanForEpisode(episode, opts = {}) {
@@ -807,10 +742,7 @@ function createVideoPipeline({
     if (!episode.audio_url) throw new Error('Episode has no permanent audio URL');
     const show = await store.getShowById(episode.show_id);
     if (!show) throw new Error(`Show not found for episode ${episode.id}`);
-    const [audioBuffer, topicMeta] = await Promise.all([
-      fetchBuffer(episode.audio_url),
-      plannedTopicMeta(episode),
-    ]);
+    const audioBuffer = await fetchBuffer(episode.audio_url);
     const probedSeconds = await probeMp3DurationSec(audioBuffer, ffmpegPath);
     const totalSeconds = resolveVideoTotalSeconds(episode.duration_seconds, probedSeconds);
     if (
@@ -824,9 +756,7 @@ function createVideoPipeline({
         });
       }
     }
-    const sources = typeof store.listSources === 'function'
-      ? await store.listSources(episode.id).catch(() => [])
-      : [];
+    const sources = await listEpisodeSources(episode);
     const stillPlan = planStillsFromScript({
       scriptText: episode.script_text,
       sources,
@@ -835,14 +765,13 @@ function createVideoPipeline({
     const plan = buildScenePlan({
       scriptText: episode.script_text,
       totalSeconds,
-      bumperSeconds: cfg.youtubeIntroSeconds,
-      topicMeta,
+      bumperSeconds: bumperSecondsFor(episode),
       imagesPerTopic: cfg.youtubeImagesPerTopic,
       episodeId: episode.id,
       stillPlan,
       sources,
     });
-    return { plan, show, totalSeconds, topicMeta, stillPlan };
+    return { plan, show, totalSeconds, stillPlan };
   }
 
   /**
@@ -853,12 +782,21 @@ function createVideoPipeline({
     const topicScenes = plan.scenes.filter((scene) => scene.kind === 'topic');
     const reconciled = reconcileStillsBoardItems(existingBoard?.items || [], topicScenes);
     const prior = new Map(reconciled.items.map((item) => [item.id, item]));
+    const briefs = storedBriefs(reconciled.items);
     const items = [];
     let failedCount = 0;
+    const progress = async () => {
+      // Persist partial progress so the dashboard fills in while later stories generate.
+      if (typeof onProgress === 'function') {
+        await onProgress({ items: [...items], failedCount, topicCount: topicScenes.length });
+      }
+    };
     for (const scene of topicScenes) {
       const id = stillKey(scene.segmentSlug, scene.imageIndex);
       const previous = prior.get(id);
-      if (shouldReuseExistingStill(previous, { force }) && stillMatchesPlan(previous, scene)) {
+      // Failures from the earlier prompt design get one pass through the brief path.
+      const legacyFailure = previous?.status === 'failed' && !previous.visual_brief;
+      if (!legacyFailure && shouldReuseExistingStill(previous, { force }) && stillMatchesPlan(previous, scene)) {
         if (previous.status === 'failed') failedCount += 1;
         items.push({
           ...stillItemFromScene(scene, previous),
@@ -871,63 +809,74 @@ function createVideoPipeline({
         });
         continue;
       }
+      const brief = await briefForScene(scene, { aiText, episode, briefs });
+      const siblings = items.filter((item) => item.visual_brief?.story_key === brief.story_key);
+      const skip = [
+        ...siblings.map((item) => item.visual_shot?.subject).filter(Boolean),
+        ...(previous?.visual_brief ? triedSubjects(previous) : []),
+      ];
+      const blocked = [...siblings, previous].filter(Boolean).flatMap(blockedSubjects);
       const result = await buildVerifiedTopicStill(scene, {
         episode,
-        force: force || Boolean(previous?.rejection_note) || isFallbackStillSource(previous?.source),
+        force: force || Boolean(previous?.rejection_note) || isFallbackStillSource(previous?.source)
+          || previous?.status === 'failed',
         forReview: true,
+        brief,
+        skip,
+        blocked,
       });
-      const decoded = result.ok ? await inspectStillBuffer(result.buffer) : { ok: false, reason: result.reason };
-      if (!result.ok || !decoded.ok) {
-        failedCount += 1;
-        const diagnostics = diagnosticFieldsFrom(result.diagnostics || classifyImageApiFailure({
-          message: result.correction || decoded.reason || result.reason,
-          kind: result.errorKind,
-        }), previous || {});
-        items.push(
-          stillItemFromScene(scene, {
-            status: 'failed',
-            storagePath: result.storagePath,
-            error: `${result.reason || decoded.reason}${result.correction ? `: ${result.correction}` : ''}`,
-            rejection_note: previous?.rejection_note || '',
-            ...diagnostics,
-          })
-        );
-        // Persist partial progress so the dashboard fills in while later stories generate.
-        if (typeof onProgress === 'function') {
-          await onProgress({ items: [...items], failedCount, topicCount: topicScenes.length });
-        }
-        continue;
-      }
-      const asset = await findAsset(result.storagePath);
-      const publicUrl = asset?.public_url || (await saveVisual(result.buffer, result.storagePath));
-      if (!publicUrl) {
-        failedCount += 1;
-        items.push(
-          stillItemFromScene(scene, {
-            status: 'failed',
-            storagePath: result.storagePath,
-            error: 'image_unavailable',
-            rejection_note: previous?.rejection_note || '',
-          })
-        );
-        continue;
-      }
-      items.push(
-        stillItemFromScene(scene, {
-          status: 'ready',
-          public_url: publicUrl,
-          storagePath: result.storagePath,
-          source: result.source,
-          reference: result.reference,
-          rejection_note: '',
-          error: null,
-        })
-      );
-      if (typeof onProgress === 'function') {
-        await onProgress({ items: [...items], failedCount, topicCount: topicScenes.length });
-      }
+      const item = await boardItemFromResult(scene, result, previous);
+      if (item.status === 'failed') failedCount += 1;
+      items.push(item);
+      await progress();
     }
     return { items, failedCount, topicCount: topicScenes.length };
+  }
+
+  async function boardItemFromResult(scene, result, previous = null, note = null) {
+    const decoded = result.ok ? await inspectStillBuffer(result.buffer) : { ok: false, reason: result.reason };
+    const history = previous?.visual_brief?.story_key === result.brief?.story_key ? previous?.generation_attempts || [] : [];
+    const visual = {
+      brief: result.brief,
+      shot: result.shot,
+      prompt: result.prompt,
+      attempts: [...history, ...(result.attempts || [])].slice(-12),
+    };
+    const rejectionNote = note ?? (previous?.rejection_note || '');
+    if (!result.ok || !decoded.ok) {
+      const diagnostics = diagnosticFieldsFrom(result.diagnostics || classifyImageApiFailure({
+        message: result.correction || decoded.reason || result.reason,
+        kind: result.errorKind,
+      }), previous || {});
+      return stillItemFromScene(scene, {
+        ...visual,
+        status: 'failed',
+        storagePath: result.storagePath,
+        error: `${result.reason || decoded.reason}${result.correction ? `: ${result.correction}` : ''}`,
+        rejection_note: rejectionNote,
+        ...diagnostics,
+      });
+    }
+    const asset = await findAsset(result.storagePath);
+    const publicUrl = asset?.public_url || (await saveVisual(result.buffer, result.storagePath));
+    if (!publicUrl) {
+      return stillItemFromScene(scene, {
+        ...visual,
+        status: 'failed',
+        storagePath: result.storagePath,
+        error: 'image_unavailable',
+        rejection_note: rejectionNote,
+      });
+    }
+    return stillItemFromScene(scene, {
+      ...visual,
+      status: 'ready',
+      public_url: publicUrl,
+      storagePath: result.storagePath,
+      source: result.source,
+      rejection_note: note ?? '',
+      error: null,
+    });
   }
 
   /**
@@ -941,63 +890,35 @@ function createVideoPipeline({
     );
     if (!scene) throw new Error(`Still scene not found for ${stillId}`);
     const { isWeakGenericDirection } = require('./videoVisuals');
-    // Ignore sticky generic "Magic Kingdom Christmas" notes — use the story label instead.
+    // Ignore sticky generic "Magic Kingdom Christmas" notes — use the story instead.
     const note = isWeakGenericDirection(direction) ? '' : String(direction || '').trim();
-    const passage = scene.passage || scene.caption || '';
-    const passagePrompt = promptForRejectedStill(scene, note);
-    const directedScene = {
-      ...scene,
-      // Rejected stills follow the spoken passage and ask for a plainer park scene.
-      // A concrete admin direction can refine the shot without replacing the narration.
-      prompt: passagePrompt,
-      caption: passage,
-      passage,
-    };
+    const boardItems = episode.outline_json?.youtube_stills?.items || [];
+    const previous = boardItems.find((item) => item.id === stillId) || null;
+    const briefs = storedBriefs(boardItems);
+    const brief = await briefForScene(scene, { aiText, episode, briefs });
+    const siblings = boardItems.filter((item) => item.id !== stillId && item.visual_brief?.story_key === brief.story_key);
+    // A blank regenerate moves on to a subject this card has not shown yet.
+    const skip = [
+      ...triedSubjects(previous),
+      previous?.visual_shot?.subject,
+      ...siblings.map((item) => item.visual_shot?.subject),
+    ].filter(Boolean);
+    const blocked = [previous, ...siblings].filter(Boolean).flatMap(blockedSubjects);
     // New storage path every regen so CDN/browser cache cannot show the previous still.
     const storagePath =
       `youtube-visuals/v5/episodes/${safeSlug(episode.id)}/`
       + `${safeSlug(scene.segmentSlug)}-${Number(scene.imageIndex) || 0}-r${Date.now().toString(36)}.png`;
-    const result = await buildVerifiedTopicStill(directedScene, {
+    const result = await buildVerifiedTopicStill(scene, {
       episode,
       force: true,
       forReview: true,
       direction: note,
       storagePath,
+      brief,
+      skip,
+      blocked,
     });
-    const decoded = result.ok ? await inspectStillBuffer(result.buffer) : { ok: false, reason: result.reason };
-    if (!result.ok || !decoded.ok) {
-      const previous = (episode.outline_json?.youtube_stills?.items || []).find((item) => item.id === stillId) || {};
-      const diagnostics = diagnosticFieldsFrom(result.diagnostics || classifyImageApiFailure({
-        message: result.correction || decoded.reason || result.reason,
-        kind: result.errorKind,
-      }), previous);
-      return stillItemFromScene(scene, {
-        status: 'failed',
-        storagePath: result.storagePath,
-        error: `${result.reason || decoded.reason}${result.correction ? `: ${result.correction}` : ''}`,
-        rejection_note: note,
-        ...diagnostics,
-      });
-    }
-    const asset = await findAsset(result.storagePath);
-    const publicUrl = asset?.public_url || (await saveVisual(result.buffer, result.storagePath));
-    if (!publicUrl) {
-      return stillItemFromScene(scene, {
-        status: 'failed',
-        storagePath: result.storagePath,
-        error: 'image_unavailable',
-        rejection_note: note,
-      });
-    }
-    return stillItemFromScene(scene, {
-      status: 'ready',
-      public_url: publicUrl,
-      storagePath: result.storagePath,
-      source: result.source,
-      reference: result.reference,
-      rejection_note: note,
-      error: null,
-    });
+    return boardItemFromResult(scene, result, previous, note);
   }
 
   async function loadApprovedStillsMap(board, plannedScenes = []) {
@@ -1077,10 +998,9 @@ function createVideoPipeline({
     const workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'florida-buzz-youtube-'));
     try {
       console.log(`[podcasts] YouTube render fetch start for episode ${episode.id}`);
-      const [audioBuffer, coverBuffer, topicMeta] = await Promise.all([
+      const [audioBuffer, coverBuffer] = await Promise.all([
         fetchBuffer(episode.audio_url),
         fetchBuffer(episode.artwork_url || show.cover_url),
-        plannedTopicMeta(episode),
       ]);
       await yieldEventLoop();
       console.log(
@@ -1090,7 +1010,9 @@ function createVideoPipeline({
       const audioPath = path.join(workDir, 'episode.mp3');
       await fs.promises.writeFile(audioPath, audioBuffer);
       const probedSeconds = await probeMp3DurationSec(audioBuffer, ffmpegPath);
-      const totalSeconds = resolveVideoTotalSeconds(episode.duration_seconds, probedSeconds);
+      const resolvedSeconds = resolveVideoTotalSeconds(episode.duration_seconds, probedSeconds);
+      // Captions follow the exact audio length rather than the rounded stored value.
+      const totalSeconds = Number(probedSeconds) >= 30 ? Number(probedSeconds) : resolvedSeconds;
       if (!Number(episode.duration_seconds) || Math.abs(Number(episode.duration_seconds) - totalSeconds) > 1) {
         console.warn(
           `[podcasts] YouTube timing uses probed audio duration ${totalSeconds.toFixed(1)}s ` +
@@ -1107,25 +1029,49 @@ function createVideoPipeline({
         && typeof episode.outline_json.audio_section_timings === 'object'
           ? episode.outline_json.audio_section_timings
           : null;
-      const sourcesForPlan = typeof store.listSources === 'function'
-        ? await store.listSources(episode.id).catch(() => [])
-        : [];
+      const sourcesForPlan = await listEpisodeSources(episode);
       const stillPlan = planStillsFromScript({
         scriptText: episode.script_text,
         sources: sourcesForPlan,
         imagesPerTopic: cfg.youtubeImagesPerTopic,
       });
+      const boardItems = approvedStillsBoard?.items || episode.outline_json?.youtube_stills?.items || [];
+      const briefs = storedBriefs(boardItems);
+      const bumperSeconds = bumperSecondsFor(episode);
+      const [topicMeta, alignment] = await Promise.all([
+        planTopicVisuals({ episode, aiText, sources: sourcesForPlan, stillPlan, briefs }),
+        alignAudio({
+          scriptText: episode.script_text,
+          audioPath,
+          totalSeconds,
+          bumperSeconds,
+          segmentDurationsBySlug,
+          elevenApiKey: cfg.elevenApiKey,
+          ffmpegPath,
+          log: (message) => console.warn(`[podcasts] ${message}`),
+        }).catch((err) => {
+          console.warn(`[podcasts] Caption alignment failed for ${episode.id}: ${err.message}`);
+          return null;
+        }),
+      ]);
+      if (alignment) console.log(`[podcasts] YouTube captions timed with ${alignment.method} for ${episode.id}`);
       const plan = buildScenePlan({
         scriptText: episode.script_text,
         totalSeconds,
-        bumperSeconds: cfg.youtubeIntroSeconds,
+        bumperSeconds,
         topicMeta,
         imagesPerTopic: cfg.youtubeImagesPerTopic,
         episodeId: episode.id,
-        segmentDurationsBySlug,
+        segmentDurationsBySlug: alignment?.durationsBySlug || segmentDurationsBySlug,
         stillPlan,
         sources: sourcesForPlan,
+        alignment,
       });
+      for (const scene of plan.scenes) {
+        if (scene.kind !== 'topic') continue;
+        const brief = briefs.get(briefKeyOf(scene));
+        if (brief?.headline) scene.label = brief.headline;
+      }
       if (segmentDurationsBySlug) {
         console.log(`[podcasts] YouTube scene timing using stored TTS section durations for ${episode.id}`);
       } else {
@@ -1180,12 +1126,18 @@ function createVideoPipeline({
       const sceneClips = [];
       let thumbnailBuffer = null;
       let topicMotionIndex = 0;
+      let plannedEnd = 0;
+      let renderedFrames = 0;
       for (let i = 0; i < plan.scenes.length; i += 1) {
         const scene = plan.scenes[i];
         const imagePath = path.join(workDir, `scene-${String(i).padStart(3, '0')}.png`);
         const overlayPath = path.join(workDir, `overlay-${String(i).padStart(3, '0')}.png`);
         const clipPath = path.join(workDir, `clip-${String(i).padStart(3, '0')}.mp4`);
-        const duration = Math.max(0.8, Number(scene.durationSeconds) || 1);
+        // Snap to whole frames against the running clock so clips never drift from the audio.
+        plannedEnd += Math.max(0.8, Number(scene.durationSeconds) || 1);
+        const frames = Math.max(24, Math.round(plannedEnd * 30) - renderedFrames);
+        renderedFrames += frames;
+        const duration = frames / 30;
         const startedAt = Date.now();
         console.log(
           `[podcasts] Rendering YouTube clip ${i + 1}/${plan.scenes.length} kind=${scene.kind} ` +
@@ -1253,7 +1205,7 @@ function createVideoPipeline({
           const ffmpegArgs = [
             ...ffmpegInputs,
             '-filter_complex', filterComplex,
-            '-t', duration.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+            '-frames:v', String(frames), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
             '-pix_fmt', 'yuv420p', '-r', '30', '-threads', '1',
           ];
           if (useTimedCaptions) {
@@ -1276,7 +1228,7 @@ function createVideoPipeline({
           await runFfmpeg([
             '-loop', '1', '-i', imagePath,
             '-vf', stationaryFilter(duration),
-            '-t', duration.toFixed(3), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+            '-frames:v', String(frames), '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
             '-pix_fmt', 'yuv420p', '-r', '30', '-threads', '1', clipPath,
           ]);
         }
@@ -1472,5 +1424,4 @@ module.exports = {
   topicMotionTimedCaptionFilter,
   topicPanChain,
   stationaryFilter,
-  broadenVisualPrompt,
 };
