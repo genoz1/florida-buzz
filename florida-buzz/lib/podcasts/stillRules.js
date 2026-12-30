@@ -77,8 +77,24 @@ const NO_SHAPE = 'abstract(?:-looking)?|shapeless|formless|free-?form|amorphous|
 const PIECE = 'sculptures?|carvings?|figurines?|statues?|busts?|forms?|blocks?|pieces?|figures?|contours?|logs?|stumps?|trunks?';
 const SHAPELESS = new RegExp(`\\b(?:${NO_SHAPE})\\b[^.;]{0,60}\\b(?:${PIECE})\\b|\\b(?:${PIECE})\\b[^.;]{0,40}\\b(?:${NO_SHAPE})(?![\\w-])|\\brough(?:[ -]hewn)?\\s+(?:[\\w-]+\\s+)?(?:forms?|blocks?|shapes?|pieces?|figures?|logs?)\\b`, 'i');
 
-/** A figure described as a stump, a block or an abstract form, in a story that never says the work is abstract. */
-const isShapeless = (shows, evidence = '') => SHAPELESS.test(String(shows || '').replace(NEGATED, ' ')) && !/\babstract\b/i.test(String(evidence || ''));
+/** What a piece stands on says nothing about its own shape. */
+const STANDS_ON = /\b(?:on|atop|upon)\s+(?:(?!on\b)[\w-]+,?\s+){0,4}?(?:stumps?|logs?|blocks?|slabs?|trunks?|bases?|pedestals?|plinths?|stands?|branch(?:es)?)\b/gi;
+/** Words that take a figure back, and pictures hanging behind the piece. */
+const NOT_THE_PIECE = /\b(?:rather than|instead of|vaguely|possibly|perhaps|maybe|might|could|suggest\w*|hint\w*|indistinct|framed)\b[^.;,]*/gi;
+const CLEAR_FIGURE = /\b(?:bears?|owls?|eagles?|hawks?|herons?|ducks?|swans?|penguins?|flamingos?|parrots?|kingfishers?|hummingbirds?|birds?|fox(?:es)?|wol(?:f|ves)|rabbits?|bunn(?:y|ies)|hares?|deer|moose|elk|squirrels?|raccoons?|beavers?|otters?|turtles?|tortoises?|frogs?|alligators?|crocodiles?|lizards?|snakes?|dogs?|cats?|horses?|lions?|tigers?|elephants?|giraffes?|monkeys?|gorillas?|fish|dolphins?|whales?|sharks?|dragons?|helmets?|mermaids?|angels?)(?![\w-])/i;
+
+/**
+ * A figure described as a stump, a block or an abstract form, in a story that never says the work is abstract.
+ * Not when the reviewer first names what the piece is, such as an owl.
+ */
+function isShapeless(shows, evidence = '') {
+  if (/\babstract\b/i.test(String(evidence || ''))) return false;
+  const text = String(shows || '').replace(NEGATED, ' ').replace(STANDS_ON, ' ');
+  const found = SHAPELESS.exec(text);
+  if (!found) return false;
+  const pieces = text.slice(0, found.index + found[0].length).replace(NOT_THE_PIECE, ' ');
+  return !CLEAR_FIGURE.test(pieces) && !charactersIn(pieces).length;
+}
 
 const NAMEABLE = /\b(?:animals?|bears?|owls?|birds?|fox(?:es)?|rabbits?|hares?|turtles?|dogs?|cats?|horses?|lions?|elephants?|fish|whales?|dragons?|heron|wol(?:f|ves)|wom[ae]n|m[ae]n|person|people|angels?|helmets?|masks?|ships?|castles?|trees?|cars?|trains?|flowers?|santas?|snowm[ae]n)\b|\bshaped like\b/i;
 const UNNAMED_FIGURE = /\b(?:(?:figures?|character)\s+)?(sculptures?|carvings?|figurines?)\b/i;

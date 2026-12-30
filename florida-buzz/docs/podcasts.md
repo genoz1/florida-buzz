@@ -239,7 +239,7 @@ Every generated picture gets the same checks. Besides telling the right story in
 - A picture may not make up how one particular building looks, or put an invented title or name on a product. The writer leaves out a building's shape, color and material unless the article gives them. An untitled stand-in, such as a book with a plain cover, is allowed on a generated picture but not on a story image.
 - A story about doing something, such as mobile ordering, must show it: food bags, a pickup shelf, or a phone in use at the place. An episode has at most one phone picture.
 
-**Blocked characters.** When OpenAI blocks a picture of a character, only that character is dropped, on both cards of the story and on later redos. A blocked request is never reworded. After a block, a card's last two of five attempts show no character, so the card can still finish.
+**Blocked characters.** When OpenAI blocks a picture of a character, only that character is dropped, on both cards of the story and on later redos. A blocked request is never reworded. Each card asks for a character once at most. If that picture is blocked or fails the check, the card moves on to other subjects from the story, and a story about wood carvings goes to finished animal carvings first.
 
 **Directions.** What is typed under **Reject & regenerate** is always tried first, and once more even if that character was blocked before. If it is blocked or fails the check, another picture from the story is made and the card says what happened. Real people are never shown, and the card says so when a name was left out.
 

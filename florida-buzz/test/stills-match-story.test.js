@@ -7,6 +7,7 @@ const { articles } = require('./fixtures/podcast-articles.json');
 const liveRun = require('./fixtures/stills-live-run.json');
 const liveRun2 = require('./fixtures/stills-live-run-2.json');
 const liveRun3 = require('./fixtures/stills-live-run-3.json');
+const liveRun4 = require('./fixtures/stills-live-run-4.json');
 const replay = require('./fixtures/stills-replay.json');
 const stories = require('./fixtures/podcast-stories.json');
 const { validateGeneratedImage } = require('../lib/imageValidation');
@@ -1001,18 +1002,54 @@ const refusingOnly = (s, names) => async () => {
 };
 const carvingWriter = () => secondWriter({ change: (brief) => ({ ...brief, shots: CARVINGS }) });
 
-test('a block drops only the character that was refused, on both cards of the story', async () => {
-  let s;
-  s = await studio({ episode: redwood, aiText: carvingWriter(), generate: (...args) => refusingOnly(() => s, ['mickey', 'minnie'])(...args) });
-  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
-  assert.deepEqual(items.map((item) => item.status), ['ready', 'ready']);
-  const refused = items.flatMap((item) => item.generation_attempts).filter((attempt) => attempt.outcome.includes('moderation')).flatMap((attempt) => attempt.characters);
-  assert.equal(new Set(refused).size, refused.length, 'each refused character is asked for once');
-  for (const item of items) {
-    const shown = charactersIn(item.visual_shot.subject);
-    assert.equal(shown.length, 1, `${item.id} still shows a character: ${item.visual_shot.subject}`);
-    assert.ok(!['mickey', 'minnie'].includes(shown[0]));
+test('a card asks for one character at most, then shows finished animal carvings', async () => {
+  const askedFor = (item) => item.generation_attempts.filter((attempt) => charactersIn(attempt.subject).length);
+  const writer = { generateText: async (_system, user) => {
+    const payload = JSON.parse(user);
+    return JSON.stringify(payload.tried ? liveRun4.writer['story-3-0'] : liveRun4.writer.brief);
+  } };
+  // Every character is blocked, as in the fourth real run, or every character picture fails the check.
+  for (const blocks of [true, false]) {
+    let s;
+    s = await studio({
+      episode: redwood,
+      aiText: writer,
+      generate: blocks ? (...args) => refusingCharacters(() => s)(...args) : photo,
+      review: (_n, input) => (charactersIn(input.subject).length ? refuse('finished_object', 'The figure is a rough block.') : accept(input.subject)),
+    });
+    const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+    for (const item of items) {
+      assert.equal(item.status, 'ready', item.id);
+      assert.equal(askedFor(item).length, 1, `${item.id} asks for one character`);
+      assert.equal(item.generation_attempts.length, 2);
+      assert.match(item.visual_shot.subject, /^(?:one )?finished hand-carved redwood .*(?:owl|bear)/);
+    }
+    assert.notEqual(items[0].visual_shot.subject, items[1].visual_shot.subject);
+    assert.notDeepEqual(askedFor(items[0])[0].subject, askedFor(items[1])[0].subject, 'a refused character is not asked for again');
   }
+});
+
+test('the carving pictures of the fourth real run get the right answer', async () => {
+  for (const row of liveRun4.reviews) {
+    let s;
+    s = await studio({
+      episode: redwood,
+      aiText: secondWriter({ change: (brief) => ({ ...brief, shots: [wooden(0, row.shot)] }) }),
+      review: (_n, input) => (input.subject.startsWith(row.shot)
+        ? { ...accept(row.shows), checks: row.checks, issues: row.issues, acceptable: row.good, relevanceAcceptable: row.good, correction: row.correction }
+        : accept(input.subject)),
+    });
+    const { items: [card] } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+    const [first] = card.generation_attempts;
+    assert.ok(first.subject.startsWith(row.shot), first.subject);
+    assert.equal(first.outcome === 'accepted', row.good, `call ${row.call}`);
+    if (!row.good) assert.ok(first.failed_checks.includes('finished_object'), `call ${row.call} keeps the reviewer's own check`);
+  }
+  for (const clear of ['A finished carved wood owl sculpture perched on a stump.', 'A finished fox carving on a rough block base.', 'A Mickey Mouse sculpture on a raw log.']) assert.equal(isShapeless(clear), false, clear);
+  for (const unclear of [
+    'A rough block of wood on a pedestal.', 'A stump-like carving on a black base.', 'A bird-like twisted wood form.', 'A twisted carving, rather than an owl, in a case.',
+    'An abstract wood sculpture that could be a bird.', 'A framed fox print hangs behind a twisted wood form.', 'A twisted wood form on a table; a carved owl sits at the left.',
+  ]) assert.equal(isShapeless(unclear), true, unclear);
 });
 
 test('blocks saved by the earlier version only rule out the characters they name', async () => {
@@ -1061,6 +1098,7 @@ test('a typed direction is always tried once, first and unchanged, even after a 
   assert.equal(blocked.card.status, 'ready');
   assert.match(blocked.s.prompts[0], /Mickey/);
   assert.equal(blocked.s.prompts.filter((prompt) => /Mickey/.test(prompt)).length, 1, 'tried once, never reworded');
+  assert.equal(blocked.s.prompts.filter((prompt) => charactersIn(prompt).length).length, 1, 'the typed character is the one character try');
   assert.ok(blocked.card.generation_attempts.slice(saved.length + 1).every((attempt) => !hintsAtCharacter(attempt.subject) || charactersIn(attempt.subject).length));
   assert.match(blocked.card.review_note, /^OpenAI blocked your direction “painted Mickey Mouse.*”\. It was tried once and not reworded\. This picture shows something else/);
 

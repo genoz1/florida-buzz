@@ -32,6 +32,7 @@ const {
   STILL_REVIEW_INSTRUCTIONS,
   STILL_SIZE,
   STILL_STYLE,
+  animalCarvings,
   arrangeShots,
   overlap,
   recheckShot,
@@ -437,7 +438,7 @@ function createVideoPipeline({
     const present = overlap(thing, review.shows) >= 0.4 || (FIGURE.test(about) && FIGURE.test(review.shows));
     const real = listed.filter((issue) => !isIncidentalMark(issue) && !(present && aboutCharacters(issue)));
     if (present && listed.length && !real.length && listed.some(aboutCharacters)) {
-      for (const name of ['matches_story', 'matches_passage', 'shows_subject', 'true_to_article', 'finished_object']) checks[name] = true;
+      for (const name of ['matches_story', 'matches_passage', 'shows_subject', 'true_to_article']) checks[name] = true;
     }
     const seen = charactersIn(`${review.shows} ${listed.join(' ')}`);
     if (checks.no_added_character === false && seen.length && seen.every((name) => characters.includes(name))) checks.no_added_character = true;
@@ -888,11 +889,14 @@ function createVideoPipeline({
     const attempts = [];
     const refusedNames = new Set(refusedCharacters);
     let refusedHere = false;
+    // Image services refuse most characters, so a card asks for one at most once.
+    let characterTried = false;
     // After a refusal on this card, its last two attempts show no character, so the card still finishes.
     const withoutCharacters = () => refusedHere && attempts.length >= MAX_STILL_ATTEMPTS - 2;
     /** The same request again, or a refused character under its own name or in other words. */
     const isBlocked = (shot) => {
       if (blocked.some((subject) => sameSubject(subject, shot.subject, brief.topic))) return true;
+      if (characterTried && shotCharacters(shot).length) return true;
       if (!refusedNames.size) return false;
       const names = shotCharacters(shot, { places: true });
       if (names.length) return withoutCharacters() || names.some((name) => refusedNames.has(name));
@@ -947,6 +951,7 @@ function createVideoPipeline({
     );
     const tried = [];
     let askedForMore = false;
+    let carvingsAdded = false;
     let size = STILL_SIZE;
     let last = null;
     let shot = null;
@@ -976,7 +981,7 @@ function createVideoPipeline({
       askedForMore = true;
       const more = await writeAlternateShots({
         aiText, brief, story, sources, passage, blocked, used: taken,
-        refusedNames: [...refusedNames], withoutCharacters: withoutCharacters(),
+        refusedNames: [...refusedNames], withoutCharacters: characterTried || withoutCharacters(),
         at: planned ? index : null, tried: [...tried, ...blockedBefore, ...skip],
       });
       queue.push(...more.filter((candidate) => !isBlocked(candidate) && !comesOutWrong(candidate) && !queue.some((q) => q.subject === candidate.subject)));
@@ -993,6 +998,11 @@ function createVideoPipeline({
       if (plain) { shot = plain; correction = ''; repeats = 1; }
       if (!shot) {
         queue = queue.filter((candidate) => (candidate === typed && !attempts.length) || (!isBlocked(candidate) && !comesOutWrong(candidate)));
+        if (!carvingsAdded && (characterTried || !queue.length)) {
+          carvingsAdded = true;
+          const carvings = animalCarvings({ brief, sources }).filter((candidate) => !isBlocked(candidate) && !comesOutWrong(candidate) && !isRepeat(candidate));
+          queue = [...carvings, ...queue];
+        }
         // Ask for new subjects when only repeats, screens or refused ones are left.
         if (!askedForMore && (needsBetter() || refused >= 2)) {
           await askForMore();
@@ -1023,6 +1033,7 @@ function createVideoPipeline({
         request_id: result.requestId || null,
         at: new Date().toISOString(),
       });
+      if (shotCharacters(shot).length) characterTried = true;
       if (!result.rejected) {
         const accepted = await acceptGeneratedStill(scene, storagePath, result);
         if (accepted?.ok) {
@@ -1068,7 +1079,7 @@ function createVideoPipeline({
         const missed = failedChecks(result.checks);
         // The subject cannot be fixed by drawing it again when it tells the wrong story or repeats a picture.
         if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))
-          || comesOutWrong(shot)) {
+          || comesOutWrong(shot) || shotCharacters(shot).length) {
           misread.add(shot.subject);
           shot = null;
           continue;

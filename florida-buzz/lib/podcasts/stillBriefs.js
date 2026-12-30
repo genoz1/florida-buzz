@@ -1029,8 +1029,29 @@ Prefer a simple physical object, product, or interior connected to the story. Do
   const backup = fallbackShots({ story, sources, headline: brief?.headline, avoid, topic });
   const heard = new Set(tokens(passage));
   const fits = (shot) => tokens(subjectCore(shot.subject, topic)).filter((t) => heard.has(t)).length;
-  const pool = [...shots, ...backup.sort((a, b) => fits(b) - fits(a)).map(({ passage: _planned, ...shot }) => shot)];
+  const pool = [...shots, ...backup.sort((a, b) => fits(b) - fits(a)).map(({ passage: _planned, ...shot }) => shot)]
+    .filter((shot) => !withoutCharacters || !shotCharacters(shot).length);
   return distinctShots(pool.filter((shot) => !tried.some((t) => sameSubject(t, shot.subject, topic))));
+}
+
+/** Finished animals for a story about carvings, for when a character could not be shown. */
+function animalCarvings({ brief, sources = [] }) {
+  const about = `${brief?.topic || ''}. ${sources[0]?.title || ''}`;
+  if (!SCULPTURE.test(about) || !/\bcarv\w*|\b(?:red)?wood(?:en)?\b/i.test(about)) return [];
+  const wood = /\bredwood\b/i.test(about) ? 'redwood' : 'wood';
+  const lead = brief?.shots?.[0] || {};
+  return [
+    `finished hand-carved ${wood} owl, fox and turtle sculptures in a glass display case`,
+    `one finished hand-carved ${wood} bear sculpture on a gallery pedestal`,
+    `painted hand-carved ${wood} rabbit and heron sculptures on a shop table`,
+  ].map((subject) => makeShot({
+    subject,
+    location: lead.location,
+    lighting: 'indoor',
+    prompt: `A clear, realistic photograph of ${subject}. Each animal is easy to recognize, smoothly finished, and stands on a small plain black base.`,
+    place: lead.place || '',
+    story: brief?.topic || '',
+  }));
 }
 
 /** Shots for an admin direction. The direction leads. */
@@ -1185,6 +1206,7 @@ module.exports = {
   STILL_REVIEW_INSTRUCTIONS,
   STILL_SIZE,
   STILL_STYLE,
+  animalCarvings,
   arrangeShots,
   distinctShots,
   fallbackHeadline,
