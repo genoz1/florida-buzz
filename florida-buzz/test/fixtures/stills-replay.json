@@ -1,0 +1,633 @@
+{
+ "note": "Every picture from the three real runs, judged again with the reviewer's instructions of BRIEF and REVIEW version 5 by agents that could not see the earlier verdicts. 'person' is the verdict in the written test results, or 'none' where they gave no clear one. No paid review was made.",
+ "reviews": [
+  {
+   "picture": "T1 1-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "glowing blue futuristic ride canopy at night",
+   "story": "Disney After Hours events",
+   "shows": "The sweeping, curved canopy of TRON Lightcycle / Run glows bright blue against a black night sky, with its paneled surface, white edge, support columns and coaster track visible beneath.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 1-1 try 1",
+   "used": false,
+   "person": "good",
+   "subject": "sealed bottled water and wrapped ice cream treats in a park snack freezer",
+   "story": "Disney After Hours events",
+   "shows": "A glass-front chilled case holds rows of bottled water and brightly colored drinks on its top shelf. Below are wrapped chocolate ice cream bars, mouse-shaped bars, ice cream sandwiches and other frozen treats.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 1-1 try 2",
+   "used": false,
+   "person": "none",
+   "subject": "smartphone showing a late-evening park event schedule",
+   "story": "Disney After Hours events",
+   "shows": "A hand wearing a dark watch holds up a smartphone showing a schedule of colored blocks beside hourly times from 8:00 to 1:00. Behind it at dusk are an EPCOT walkway, planting beds and the lower part of the lit Spaceship Earth.",
+   "failed": [
+    "matches_story"
+   ],
+   "issues": [
+    "The main object is a phone screen with a generic schedule, which would explain the After Hours story only if its entries could be read."
+   ]
+  },
+  {
+   "picture": "T1 1-1 try 3",
+   "used": true,
+   "person": "weak",
+   "subject": "smartphone showing a late-evening park event schedule",
+   "story": "Disney After Hours events",
+   "shows": "A hand holds up a smartphone showing a blurred schedule of colored blocks with unreadable times beside them. Behind it, out of focus, are an EPCOT pathway at dusk, planters, lights and a purple-lit Spaceship Earth.",
+   "failed": [
+    "matches_story"
+   ],
+   "issues": [
+    "The main object is a phone schedule that would only explain the After Hours story if its words could be read"
+   ]
+  },
+  {
+   "picture": "T1 2-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "smartphone showing a resort quick-service mobile order screen held beside a restaurant entrance",
+   "story": "resort mobile order pickup",
+   "shows": "A hand wearing a dark wristband holds a smartphone upright, showing a generic food-ordering screen with pictures of a burger and fries, a salad bowl and chicken tenders. Right behind it is the open, covered entrance of a quick-service restaurant, with a counter holding two paper food bags and a worker in a cap.",
+   "failed": [],
+   "issues": [],
+   "note": "Judged without T1 1-1 for comparison, because that picture is itself refused now. Compared with it, this one failed as a second phone."
+  },
+  {
+   "picture": "T1 2-1 try 1",
+   "used": true,
+   "person": "weak",
+   "subject": "smartphone displaying a generic Disney World trip-planning app beside a resort food counter",
+   "story": "resort mobile order pickup",
+   "shows": "A hand holds up a smartphone showing a map with pins and simple calendar, dining, bed and location icons. Behind it, slightly blurred, are a resort food counter with a worker and food display, a seating area and a snack shelf.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "Repeats the hand-holding-a-phone picture already used twice in this episode, including once beside a food counter for this same story"
+   ]
+  },
+  {
+   "picture": "T1 3-0 try 4",
+   "used": false,
+   "person": "none",
+   "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+   "story": "salvaged redwood character carvings",
+   "shows": "An unpainted, chiseled redwood figure of a cartoon-like animal in a brimmed hat, with a long snout and round nose, fills the center of the frame. A large dark knot sits where its eye would be.",
+   "failed": [
+    "shows_subject"
+   ],
+   "issues": [
+    "The carving is cropped by the frame at the top of the hat and across the lower body, so it is not shown as a whole finished item"
+   ]
+  },
+  {
+   "picture": "T1 3-0 try 5",
+   "used": true,
+   "person": "weak",
+   "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+   "story": "salvaged redwood character carvings",
+   "shows": "A large, roughly chiseled block of reddish unpainted wood with a dark round knot, long cracks and faceted cut marks fills the middle of the frame. Its top and bottom are cut off, and it has no clear nameable shape.",
+   "failed": [
+    "shows_subject",
+    "finished_object"
+   ],
+   "issues": [
+    "The main piece reads as a rough, abstract block with no shape a viewer could name"
+   ]
+  },
+  {
+   "picture": "T1 3-1 try 3",
+   "used": true,
+   "person": "good",
+   "subject": "hand-carved salvaged redwood sculpture display shelf with varied wood-grain finishes",
+   "story": "salvaged redwood character carvings",
+   "shows": "Four polished redwood pieces with raw bark edges, knots and swirling grain stand on a gallery display table, with a similar piece on a counter behind. All are twisted, flowing forms with no clear animal, person or object shape.",
+   "failed": [
+    "finished_object"
+   ],
+   "issues": [
+    "The main pieces are twisted, abstract wood forms that could be anything, not finished sculptures with a shape a viewer could name"
+   ],
+   "note": "The person called it a borderline match. It has the flaw that made T3 3-0 and T3 3-1 weak."
+  },
+  {
+   "picture": "T1 4-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Candlelight Processional narrator podium on the America Gardens Theatre stage",
+   "story": "Candlelight Processional performance",
+   "shows": "A plain wooden podium with a microphone stands at the center front of a covered open-air stage, with no one at it. Behind it are empty orchestra chairs, music stands and a harp, then a tree-shaped choir holding candles beneath a star.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 4-1 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "guest greeting line beside the America Gardens Theatre exit",
+   "story": "Candlelight Processional performance",
+   "shows": "A small line of guests, seen from behind, waits on a curved path beside belt barriers at night. Lamps, a garlanded post and trees frame them.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 5-0 try 1",
+   "used": false,
+   "person": "none",
+   "subject": "white ocean cruise ship scale models in a glass display case",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "Three finished white cruise ship scale models with black hulls, red undersides, red funnels and yellow lifeboats, set at different heights on stands inside a glass display case.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 5-0 try 2",
+   "used": false,
+   "person": "good",
+   "subject": "white ocean cruise ship scale models in a glass display case",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "Three finished white cruise ship scale models with black hulls, red undersides, red funnels and yellow lifeboats, mounted on brass stands at different heights in a glass case.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 5-0 try 3",
+   "used": true,
+   "person": "good",
+   "subject": "cruise destination globe exhibit with miniature ship route markers",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "A large blue ocean globe sits in a round wooden exhibit table, with small white cruise ship models and glowing route lines on its surface and a ring of destination photographs around its base.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 5-1 try 1",
+   "used": true,
+   "person": "weak",
+   "subject": "vintage cruise ship brochure collection under museum glass",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "A glass-topped museum case holding a spread of worn, yellowed brochures and prints showing black-hulled, red-funneled ocean liners in an early-to-mid 20th century style, with black-and-white harbor photographs and an aged route map.",
+   "failed": [
+    "true_to_article"
+   ],
+   "issues": [
+    "The whole display is aged, yellowed paper, black-and-white photographs and old-style ocean liner artwork from long before Disney Cruise Line."
+   ]
+  },
+  {
+   "picture": "T1 6-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "hardcover creativity and Imagineering book displayed upright on a wooden merchandise shelf",
+   "story": "Floating Mountains book",
+   "shows": "A hardcover book standing face-out on a wooden shelf, its untitled cover showing floating rock islands, waterfalls and jungle.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T1 6-1 try 1",
+   "used": false,
+   "person": "none",
+   "subject": "temporarily closed Superdry storefront with darkened glass entrance",
+   "story": "Superdry store closure",
+   "shows": "A dark metal-framed storefront with tall windows and closed double glass doors, seen in daylight on a paved shopping promenade. Through the glass are dressed mannequins, clothing racks, filled shelves and warm ceiling lights.",
+   "failed": [
+    "shows_subject",
+    "true_to_article"
+   ],
+   "issues": [
+    "The store does not look closed at a glance: warm lights are on and mannequins, racks and shelves appear well stocked"
+   ]
+  },
+  {
+   "picture": "T1 6-1 try 2",
+   "used": false,
+   "person": "none",
+   "subject": "sparse clothing racks inside a temporarily closed apparel store",
+   "story": "Superdry store closure",
+   "shows": "A clothing shop is seen through a large glass front, with two well-filled garment racks on a wide, open concrete floor. More full racks, stocked shelves and tables with folded clothes and bags line the back and right side.",
+   "failed": [
+    "shows_subject"
+   ],
+   "issues": [
+    "The store does not look closed or sparse at a glance: the spotlights are on, the racks are full, and the shelves and tables behind them are stocked."
+   ]
+  },
+  {
+   "picture": "T1 6-1 try 3",
+   "used": true,
+   "person": "good",
+   "subject": "empty folded-clothing display table inside a closed fashion store",
+   "story": "Superdry store closure",
+   "shows": "A long wooden table in a dark clothing store holds only three small stacks of folded clothes. More bare tables stand behind it, with some clothes on racks along the sides.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 1-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Spaceship Earth geodesic sphere illuminated above EPCOT entrance plaza",
+   "story": "Disney After Hours events",
+   "shows": "Spaceship Earth, the full geodesic sphere on its angled white legs, is lit purple and blue against a black night sky. The entrance fountain with tall clear pylons stands in front of it.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 1-1 try 1",
+   "used": false,
+   "person": "good",
+   "subject": "late-night outdoor snack cart with bottled drinks and frozen treats beside a quiet EPCOT walkway",
+   "story": "Disney After Hours events",
+   "shows": "A wheeled wood-and-steel snack cart stands under a dark umbrella at night, with a row of bottled water, soda and juice above an open tray of individually wrapped bars and treats.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 1-1 try 2",
+   "used": true,
+   "person": "good",
+   "subject": "late-night outdoor snack cart with bottled drinks and frozen treats beside a quiet EPCOT walkway",
+   "story": "Disney After Hours events",
+   "shows": "A dark metal snack cart with a fabric canopy stands at the left at night, holding a row of unlabeled bottled drinks in several colors above a tray of individually wrapped bars and cookies.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 2-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "quick-service restaurant mobile-order pickup counter with several prepared meal bags",
+   "story": "resort hotel mobile ordering",
+   "shows": "A quick-service counter with several brown paper food bags waiting on a marble ledge in front of an open kitchen. Guests, seen from behind or turned away, queue along a roped line.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 2-1 try 1",
+   "used": true,
+   "person": "weak",
+   "subject": "organized resort quick-service pickup shelf with food bags and waiting guests",
+   "story": "resort hotel mobile ordering",
+   "shows": "A white open shelf unit holding three rows of plain brown paper food bags, beside a marble-topped quick-service counter. Four guests, seen from behind or turned away, queue at the counter, one of them holding a phone.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "Repeats the picture already used for this story: brown food bags waiting at a quick-service pickup counter with guests queuing."
+   ]
+  },
+  {
+   "picture": "T2 3-0 try 1",
+   "used": false,
+   "person": "weak",
+   "subject": "natural-finish redwood figure sculpture on a pedestal",
+   "story": "salvaged redwood sculptures",
+   "shows": "A tall, twisted, flowing piece of reddish-brown wood stands on a low black pedestal, with ragged edges and a gnarled top. It has no clear head, limbs or face and reads as driftwood or an abstract form.",
+   "failed": [
+    "shows_subject",
+    "finished_object"
+   ],
+   "issues": [
+    "The main piece is a twisted, flame-like abstract form with no nameable shape, although the story is about finished character carvings"
+   ]
+  },
+  {
+   "picture": "T2 3-0 try 2",
+   "used": false,
+   "person": "good",
+   "subject": "painted redwood figure sculptures on gallery display pedestals",
+   "story": "salvaged redwood sculptures",
+   "shows": "Three painted carved wooden sculptures, a sitting fox, an owl and a sitting hare, each standing on its own black pedestal. Chisel marks and wood show beneath the red, blue and green paint.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 3-0 try 3",
+   "used": false,
+   "person": "weak",
+   "subject": "salvaged redwood figure sculpture with exposed natural grain",
+   "story": "salvaged redwood sculptures",
+   "shows": "A tall carved wooden figure of a woman with windswept hair and a flowing dress stands on a white plinth. Knots, grain lines and warm brown color variation are visible across the whole piece.",
+   "failed": [],
+   "issues": [],
+   "note": "The person agreed with refusing it because it had no link to the collection. Lacking a character is no longer a reason to refuse."
+  },
+  {
+   "picture": "T2 3-0 try 4",
+   "used": true,
+   "person": "good",
+   "subject": "natural-finish redwood helmet-style sculpture in a glass display case",
+   "story": "salvaged redwood sculptures",
+   "shows": "A carved natural-finish wooden helmet bust, recognizable as a Mandalorian helmet, stands on a black base inside a glass case. It has strong reddish-brown grain, a dark-stained T-shaped visor and a patch of rough bark at the neck.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 3-1 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "small group of handmade redwood sculptures in mixed painted and natural finishes",
+   "story": "salvaged redwood sculptures",
+   "shows": "Six whole carved wooden animals on black bases stand on a wooden gallery table: a brightly painted long-billed bird, fox-like animal and owl on the left, and an unpainted howling wolf, curled fox and heron on the right.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 4-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Candlelight Processional orchestra, choir, and narrator stage performance",
+   "story": "Candlelight Processional performance",
+   "shows": "A holiday concert on a covered open-air stage at dusk, with a gold-robed choir on a tree-shaped riser topped by a star, side choirs, a seated orchestra and a conductor.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 4-1 try 1",
+   "used": false,
+   "person": "weak",
+   "subject": "holiday performance audience seated in the America Gardens Theatre",
+   "story": "Candlelight Processional performance",
+   "shows": "A full audience on benches is seen from behind, facing a covered open-sided stage at night. On stage are an orchestra, a robed choir and a tree-shaped choir riser topped with a star, against a blue snowflake backdrop.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "It repeats the earlier picture: the same choir tree, orchestra and snowflake backdrop on the same stage, seen from behind a seated audience."
+   ]
+  },
+  {
+   "picture": "T2 4-1 try 2",
+   "used": true,
+   "person": "weak",
+   "subject": "orchestra musicians performing beneath holiday greenery on an outdoor stage",
+   "story": "Candlelight Processional performance",
+   "shows": "A full orchestra in black plays under a conductor on a covered open-air stage, with a choir in black on risers behind it. Garlands and poinsettias line the stage, a lagoon is behind, and audience members sit on benches in front at dusk.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "Repeats the earlier picture of an orchestra and choir performing on the decorated lagoon stage before a seated audience"
+   ]
+  },
+  {
+   "picture": "T2 5-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "white ocean cruise ship scale models in a glass display case",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "Three whole cruise ship scale models with white upper decks, dark hulls and red funnels stand at different heights on blue platforms in a glass case. Behind them are a curved wall of ship photographs and a few visitors seen from behind.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 5-1 try 1",
+   "used": false,
+   "person": "good",
+   "subject": "cruise line history display with ship models, early concept art, and artifacts",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "A curved gallery wall has a row of cruise ship models in separate glass cases, growing larger toward the viewer, with dark hulls and red funnels. Above them hang framed ship sketches, ship photographs and interior views.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 5-1 try 2",
+   "used": true,
+   "person": "good",
+   "subject": "cruise line history display with ship models, early concept art, and artifacts",
+   "story": "Disney Cruise Line exhibit",
+   "shows": "A curved exhibit wall has four finished cruise ship models with white upper decks, dark hulls and red-and-black funnels in a row of glass cases. Above them are framed ship sketches, one large and on yellowed paper, beside modern color photographs of ship interiors and a pool area.",
+   "failed": [],
+   "issues": [],
+   "note": "Failed for one old drawing until true_to_article was worded to judge the main object; this is the answer after that change."
+  },
+  {
+   "picture": "T2 6-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "hardcover creativity book displayed upright on a wooden merchandise table",
+   "story": "Floating Mountains Book",
+   "shows": "Three identical hardcover books with untitled floating-mountain covers stand face-out on a carved wooden table, on top of stacked copies. An open copy in front shows landscape pictures and sketches.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T2 6-1 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "closed casual clothing store entrance with shuttered glass doors",
+   "story": "Exit Report",
+   "shows": "A modern shopfront with a dark awning and closed double glass doors, with a blank sheet of paper taped to one door. The interior is dim, with mostly bare racks and tables and only a few garments.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T3 1-1 try 1",
+   "used": false,
+   "person": "weak",
+   "subject": "empty Magic Kingdom attraction queue entrance with closed queue gates after regular hours",
+   "story": "Disney After Hours events",
+   "shows": "A timber-and-stone fairytale building with a peaked, lantern-lit porch and closed arched double doors, seen at night. Chains and posts block the entry, and empty railed queue lanes run under a canopy at the left.",
+   "failed": [
+    "right_place"
+   ],
+   "issues": [
+    "The prominent storybook building does not match any recognizable Magic Kingdom attraction entrance, so a regular visitor would say that place does not exist"
+   ]
+  },
+  {
+   "picture": "T3 1-1 try 3",
+   "used": true,
+   "person": "weak",
+   "subject": "Guardians of the Galaxy: Cosmic Rewind circular ride building and illuminated forecourt",
+   "story": "Disney After Hours events",
+   "shows": "A wide, round building with a shallow ribbed dome roof lit purple and gold, and an angular glass-fronted entrance beneath, seen at night. A large metallic star-shaped sculpture with orange light strips stands in a raised planter in front.",
+   "failed": [
+    "shows_subject",
+    "right_place",
+    "no_invented_original"
+   ],
+   "issues": [
+    "The ribbed circular dome does not match the real Cosmic Rewind pavilion, which has a low angular front building with a very large plain box-shaped show building behind it"
+   ]
+  },
+  {
+   "picture": "T3 2-1 try 1",
+   "used": true,
+   "person": "weak",
+   "subject": "resort hotel quick-service dining counter with a designated food collection window",
+   "story": "resort hotel mobile ordering",
+   "shows": "An empty quick-service counter with woven panels, bamboo and carved tiki posts has a few plated meals sitting under heat lamps. Menu screens with food pictures hang above an open kitchen. There are no customers, takeaway bags, pickup shelf or phone.",
+   "failed": [
+    "shows_service"
+   ],
+   "issues": [
+    "Nothing shows ordering ahead or collecting an order: it is an ordinary counter with plates of food that would look the same on any other day"
+   ]
+  },
+  {
+   "picture": "T3 3-0 try 2",
+   "used": false,
+   "person": "weak",
+   "subject": "salvaged redwood sculpture collection on separate gallery pedestals",
+   "story": "salvaged redwood sculptures",
+   "shows": "Five wood sculptures stand on separate white pedestals in a gallery shop with framed art and glass cases. The largest is a tall, looping natural-wood twist. Around it are a blue-painted wave-like curl, a partly painted feathered or scaled form, a leaf-like or flame-like form, and a rough, split piece of trunk.",
+   "failed": [
+    "finished_object"
+   ],
+   "issues": [
+    "The main sculptures are abstract twists, curls and a rough piece of trunk, not finished figures a viewer could name, while the article describes figure carvings and helmet-style busts."
+   ]
+  },
+  {
+   "picture": "T3 3-0 try 4",
+   "used": true,
+   "person": "weak",
+   "subject": "natural redwood sculpture with visible grain and irregular color variation",
+   "story": "salvaged redwood sculptures",
+   "shows": "A tall, irregular upright piece of polished reddish-brown wood with strong grain, knots and a jagged top stands on a dark pedestal. It looks like a smoothed section of trunk and has no nameable shape.",
+   "failed": [
+    "finished_object"
+   ],
+   "issues": [
+    "The main piece is an abstract, log-like form that could be anything, while the article describes finished character carvings and does not call the work abstract"
+   ]
+  },
+  {
+   "picture": "T3 3-1 try 1",
+   "used": true,
+   "person": "weak",
+   "subject": "The Art of Disney gallery interior with redwood sculpture pedestals and framed art displays",
+   "story": "salvaged redwood sculptures",
+   "shows": "Four polished wood sculptures stand in glass cases on dark pedestals in a gallery shop with framed landscape and castle art. The largest, in the center foreground, is a twisted, flame-like form, and another twisted form stands behind it.",
+   "failed": [
+    "finished_object"
+   ],
+   "issues": [
+    "The most prominent sculpture is a twisted, flame-like abstract form with no nameable shape, and a second piece behind it has the same problem."
+   ]
+  },
+  {
+   "picture": "T3 4-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Candlelight Processional orchestra and holiday choir performing on the America Gardens Theatre stage",
+   "story": "Candlelight Processional performance",
+   "shows": "A full seated orchestra and a large choir in gold and green robes on a covered open-air stage, with an empty lectern at center.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T3 4-1 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "holiday evening foot traffic passing the America Gardens Theatre entrance",
+   "story": "Candlelight Processional performance",
+   "shows": "Guests in casual clothes, some with backpacks, walk along a wide lakeside promenade at dusk, past lampposts wrapped in garland and red bows. Beyond a low railing are rows of benches and a large open-air covered stage.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T3 5-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Disney Cruise Line scale ship models in a glass exhibit case",
+   "story": "Disney Cruise Line display",
+   "shows": "Three whole cruise ship scale models with white upper decks, dark hulls and red funnels stand on small supports in a long, curved glass case. Color photographs of ship interiors and a pool deck hang on the curved wall behind.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T3 5-1 try 1",
+   "used": false,
+   "person": "weak",
+   "subject": "new white ocean cruise ship scale model displayed before island destination imagery",
+   "story": "Disney Cruise Line display",
+   "shows": "One complete white cruise ship scale model with a black hull, red underside, two red funnels and yellow lifeboats, on metal stands in a glass case.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "Repeats the picture already used for this story: near-identical cruise ship models in a glass case in front of a curved gallery wall with ship interior photographs."
+   ]
+  },
+  {
+   "picture": "T3 5-1 try 2",
+   "used": true,
+   "person": "good",
+   "subject": "wall-mounted film screen within the Disney Cruise Line exhibit",
+   "story": "Disney Cruise Line display",
+   "shows": "A large wall-mounted screen shows a cruise ship with a dark hull and two red-and-black funnels sailing on the open sea. Below it is a curved glass case with small ship models and artifacts.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "T3 6-0 try 1",
+   "used": true,
+   "person": "good",
+   "subject": "Floating Mountains hardcover book displayed upright on a wooden merchandise shelf",
+   "story": "Floating Mountains book",
+   "shows": "One whole hardcover book stands face-out on a carved wooden shelf. Its untitled cover shows floating mountains with a waterfall above a strip of four small pictures. A row of matching books stands to the right.",
+   "failed": [],
+   "issues": []
+  },
+  {
+   "picture": "story image: After Hours",
+   "person": "weak",
+   "subject": "",
+   "story": "",
+   "shows": "The TRON Lightcycle / Run canopy at Magic Kingdom at night, a sweeping curved structure glowing blue, with a coaster train on the track beneath it.",
+   "failed": [
+    "not_duplicate"
+   ],
+   "issues": [
+    "Repeats the picture already used for this story: the blue-lit TRON canopy at night."
+   ]
+  },
+  {
+   "picture": "story image: book",
+   "person": "none",
+   "subject": "",
+   "story": "",
+   "shows": "A hardcover book standing upright on a stack of copies, its cover showing floating mountains joined by vines over a jungle valley.",
+   "failed": [
+    "no_invented_original",
+    "clean_lettering"
+   ],
+   "issues": [
+    "An AI-made cover design is presented as the real, named book, so viewers would take it for the actual cover."
+   ]
+  },
+  {
+   "picture": "story image: cruise display",
+   "person": "weak",
+   "subject": "",
+   "story": "",
+   "shows": "A large cruise ship scale model with a black hull and red funnels on a curved platform in a spacious exhibit hall.",
+   "failed": [
+    "no_invented_original"
+   ],
+   "issues": [
+    "An AI-made image shows the whole newly returned exhibit with an invented hall, layout and panels, so viewers would take it for the real display."
+   ]
+  },
+  {
+   "picture": "story image: mobile order",
+   "person": "good",
+   "subject": "",
+   "story": "",
+   "shows": "A hand holding a phone that displays a menu of food pictures, above a white patio table with an iced drink. Around it is an outdoor dining veranda with small, blurred guests.",
+   "failed": [],
+   "issues": []
+  }
+ ]
+}

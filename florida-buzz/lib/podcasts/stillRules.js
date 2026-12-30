@@ -6,7 +6,7 @@
  * never mentions, and places that must look closed.
  */
 
-const { GENERIC_WORDS, attractionsIn, charactersIn, tokens } = require('./stillSubjects');
+const { GENERIC_WORDS, attractionsIn, charactersIn, tokens, venueLooks } = require('./stillSubjects');
 
 const LAYOUTS = [
   ['phone', /\b(?:smart)?phones?\b|\btablet\b|\bapp screen\b/i],
@@ -53,7 +53,7 @@ function sameObject(shot, picture) {
  */
 const SCENES = [
   ['performance', /\b(?:choirs?|orchestra|concert|musicians?|singers?|audience|lectern|podium|music stands?|stage|perform(?:s|ing|ance|ers?))\b/i],
-  ['food pickup', /\bpick-?up (?:counter|shel(?:f|ves|ving)|area|window|station|point|zone)\b|\b(?:takeout|to-go|food|meal|order) bags?\b|\b(?:kitchen|service) (?:pass|window)\b|\bbagged (?:orders?|meals?|food)\b/i],
+  ['food pickup', /\bpick-?up (?:counter|shel(?:f|ves|ving)|area|window|station|point|zone)\b|\b(?:takeout|to-go|food|meal|order) bags?\b(?![^.]*\b(?:tables?|bench|carr(?:y|ies|ied|ying)|poolside)\b)|\b(?:kitchen|service) (?:pass|window)\b|\bbagged (?:orders?|meals?|food)\b/i],
   ['waiting line', /\b(?:line|queue) of (?:\w+ )?(?:guests|visitors|people)\b|\b(?:greeting|waiting) line\b/i],
   ['storefront', LAYOUTS.find(([name]) => name === 'storefront')[1]],
 ];
@@ -73,6 +73,23 @@ function sceneOf(text) {
 const leadsWith = (picture) => [picture?.shows, picture?.subject].filter(Boolean);
 
 const FIGURE = /\b(?:sculptures?|carvings?|figurines?|figures?|statues?|busts?|plush|toys?|dolls?)\b/i;
+const NO_SHAPE = 'abstract(?:-looking)?|shapeless|formless|free-?form|amorphous|stump(?:-like)?|unfinished|half-finished|uncarved|raw|twist(?:ed|ing)|flame-like|wave-like';
+const PIECE = 'sculptures?|carvings?|figurines?|statues?|busts?|forms?|blocks?|pieces?|figures?|contours?|logs?|stumps?|trunks?';
+const SHAPELESS = new RegExp(`\\b(?:${NO_SHAPE})\\b[^.;]{0,60}\\b(?:${PIECE})\\b|\\b(?:${PIECE})\\b[^.;]{0,40}\\b(?:${NO_SHAPE})(?![\\w-])|\\brough(?:[ -]hewn)?\\s+(?:[\\w-]+\\s+)?(?:forms?|blocks?|shapes?|pieces?|figures?|logs?)\\b`, 'i');
+
+/** A figure described as a stump, a block or an abstract form, in a story that never says the work is abstract. */
+const isShapeless = (shows, evidence = '') => SHAPELESS.test(String(shows || '').replace(NEGATED, ' ')) && !/\babstract\b/i.test(String(evidence || ''));
+
+const NAMEABLE = /\b(?:animals?|bears?|owls?|birds?|fox(?:es)?|rabbits?|hares?|turtles?|dogs?|cats?|horses?|lions?|elephants?|fish|whales?|dragons?|heron|wol(?:f|ves)|wom[ae]n|m[ae]n|person|people|angels?|helmets?|masks?|ships?|castles?|trees?|cars?|trains?|flowers?|santas?|snowm[ae]n)\b|\bshaped like\b/i;
+const UNNAMED_FIGURE = /\b(?:(?:figures?|character)\s+)?(sculptures?|carvings?|figurines?)\b/i;
+
+/** A carving with no stated shape is drawn as a stump, so one that is no character is asked for as an animal. */
+function withClearShape(subject, evidence = '') {
+  const text = String(subject || '');
+  if (!UNNAMED_FIGURE.test(text) || NAMEABLE.test(text) || charactersIn(text).length || /\babstract\b/i.test(String(evidence || ''))) return text;
+  return text.replace(UNNAMED_FIGURE, 'animal $1');
+}
+
 const share = (a, b) => a.some((name) => b.includes(name));
 
 /** Two pictures of one story that show the same scene, ride or landmark, or a figure of the same character. */
@@ -127,6 +144,76 @@ const repeatsScene = (shows, siblings = []) => Boolean(shows) && siblings.some((
 /** Subjects whose meaning sits in text or on a screen, which a picture may not show readably. */
 const SCREEN_OR_TEXT = /\b(?:smart)?phones?\b|\btablet\b|\b(?:mobile|planning) app\b|\bapp (?:screen|interface)\b|\b(?:schedule|calendar|timetable|itinerary)\b|\bprice (?:lists?|tags?|boards?|signs?)\b/i;
 const dependsOnText = (subject) => SCREEN_OR_TEXT.test(String(subject || ''));
+
+/**
+ * Stories about ordering food show an everyday place. Only something about the order
+ * itself, such as bags, a pickup shelf or a phone in use, tells the viewer what the story is.
+ */
+const ORDERING = /\b(?:mobile[- ]order\w*|order(?:ing|s)? ahead|online order\w*|food (?:pick-?up|delivery))\b/i;
+const ORDER_CUE = /\bbag(?:s|ged)?\b|\bpick-?up shel(?:f|ves|ving)\b|\b(?:smart)?phones?\b|\b(?:takeout|takeaway|take-out|to-go)\b/i;
+const isAboutOrdering = (text) => ORDERING.test(String(text || ''));
+const showsOrder = (text) => ORDER_CUE.test(String(text || '').replace(NEGATED, ' '));
+
+/** One phone in use where the food is may stand for ordering. A second one in the episode is a repeat. */
+const isOnlyPhone = (shot, used = []) => isAboutOrdering(shot?.story) && layoutOf(shot?.subject) === 'phone'
+  && /\b(?:hands?|hold(?:s|ing)?|held|us(?:es|ing))\b/i.test(shot.subject) && /\b(?:counter|restaurant|dining|pick-?up|table)\b/i.test(shot.subject)
+  && !used.some((picture) => layoutOf(picture.subject) === 'phone' || HELD_PHONE.test(String(picture.shows || '')));
+
+/** Buildings an image model draws right from the name alone. */
+const LANDMARK = /\b(?:cinderella castle|spaceship earth|tree of life|tower of terror|hollywood tower hotel|expedition everest|space mountain|haunted mansion|tron)\b/i;
+const BUILDING_WORDS = 'buildings?|pavilions?|fa[cç]ades?|exteriors?|structures?|entrances?|forecourts?|domes?|towers?|roofs?|canop(?:y|ies)|headquarters';
+const NOT_A_MODEL = '(?![\\w-])(?!\\s+(?:sculptures?|carvings?|figurines?|models?|replicas?|toys?|ornaments?|cakes?)\\b)';
+const BUILDING = new RegExp(`\\b(?:${BUILDING_WORDS})${NOT_A_MODEL}`, 'i');
+const SHAPE_WORDS = 'circular|round|rounded|domed|dome-shaped|dome-like|spherical|cylindrical|geometric|geodesic|angular|curved|curving|oval|triangular|hexagonal|octagonal|pyramid-shaped|disc-shaped|saucer-shaped|conical|sweeping|swooping|castle-like|low-slung|towering';
+const LOOK_WORDS = 'silver|metallic|white|black|blue|red|green|purple|gold|golden|glass|steel|metal|stone|timber|timber-and-stone|brick|concrete|wooden|rustic|futuristic|gothic|ornate|[\\w-]+-(?:style|inspired|themed)';
+const STATED_LOOK = new RegExp(`\\b(?:${SHAPE_WORDS}|${LOOK_WORDS})(?![\\w-])`, 'gi');
+const SHOPFRONT = /\b(?:stores?|shops?|storefronts?|shopfronts?|boutiques?)\b/i;
+
+const sentencesOf = (text) => String(text || '').split(/(?<=[.!?])\s+/);
+/** The article counts only where it is describing a building. */
+const describesBuilding = (word, evidence) => sentencesOf(evidence).some((sentence) => BUILDING.test(sentence)
+  && new RegExp(`\\b${word.replace(/[-]/g, '[- ]')}\\b`, 'i').test(sentence));
+
+/**
+ * A guess at a building's shape, color or material becomes an invented building.
+ * Those words stay only when the article gives them or everyone knows the landmark.
+ */
+function withoutInventedLook(text, evidence = '') {
+  const strip = (words, reach) => (sentence) => sentence.replace(
+    new RegExp(`(\\ban? )?\\b(${words}),?(?: and)?\\s+(?=(\\w))(?=(?:[\\w:'’.-]+\\s+){0,${reach}}(?:${BUILDING_WORDS})${NOT_A_MODEL})`, 'gi'),
+    (match, article, word, next) => (describesBuilding(word, evidence) ? match : article ? (/[aeiou]/i.test(next) ? 'an ' : 'a ') : '')
+  );
+  const [shape, look] = [strip(SHAPE_WORDS, 8), strip(LOOK_WORDS, 3)];
+  return sentencesOf(text).map((sentence) => {
+    if (!BUILDING.test(sentence) || LANDMARK.test(sentence)) return sentence;
+    const plainer = shape(shape(sentence));
+    return SHOPFRONT.test(sentence) ? plainer : look(look(plainer));
+  }).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/** What the writer says a real place looks like, unless it guesses at a building. */
+function knownLook(place, evidence = '') {
+  const text = String(place || '');
+  if (!BUILDING.test(text) || LANDMARK.test(text)) return text;
+  return (text.match(STATED_LOOK) || []).every((word) => describesBuilding(word, evidence)) ? text : '';
+}
+
+const ONLY_LIGHT = new Set(tokens('ride attraction night nighttime evening dusk lit illuminated glowing empty quiet wide view full complete exterior outside'));
+
+/** The outside of a real building few people could describe, which would be drawn wrong. */
+function isUnknownBuilding(subject) {
+  const main = mainPart(subject).split(/\s(?:under|beneath|below|inside|on|in)\s/i)[0];
+  if (LANDMARK.test(main) || SHOPFRONT.test(main) || venueLooks(subject) || /\b(?:interior|inside|indoors?|lobby)\b/i.test(main)) return false;
+  if (BUILDING.test(main)) return true;
+  const rides = attractionsIn(main);
+  return rides.length > 0 && tokens(rides.reduce((text, ride) => text.toLowerCase().replace(ride, ' '), main)).every((t) => ONLY_LIGHT.has(t));
+}
+
+/** The reviewer's own words say the picture is the outside of a named ride few could describe. */
+function showsUnknownBuilding(shows) {
+  const main = mainPart(sentencesOf(shows)[0]);
+  return /\b(?:buildings?|pavilions?|fa[cç]ades?|exteriors?)(?!\w)/i.test(main) && attractionsIn(main).length > 0 && !LANDMARK.test(main);
+}
 
 const NEGATED = /\b(?:no|not|without|never|avoid|free of)\b[^.;]*/gi;
 const ASKS_FOR_TEXT = [
@@ -219,17 +306,20 @@ function fitsShownCharacters(quote, article, shown = []) {
 /** A complaint that a picture is not a Disney or Star Wars character. It never has to be one. */
 const LICENSED = /\b(?:characters?|disney|star wars|marvel|pixar)\b/i;
 const FALLS_SHORT = /\b(?:generic|not|rather than|instead of|lacks?|lacking|without|no|contradicts?|missing|fails?|original|does ?n['’]t|is ?n['’]t|are ?n['’]t)\b/i;
-/** These name a fault of the object itself, or a character that should not be there. */
-const REAL_FAULT = /\b(?:stump|abstract|rough|unfinished|raw|logs?|blocks?|cropped|cut off|illegible|legible|unclear|distorted|malformed|melted|never mention\w*|not mention\w*|not (?:named|part of)|unrelated|added|adds|extra|not allowed)\b/i;
+/** The opposite complaint: a character that should not be there. */
+const UNINVITED = /\b(?:never mention\w*|not mention\w*|not (?:named|part of)|unrelated|added|adds|extra|not allowed)\b/i;
+/** Damage to the picture itself, which counts whoever is shown. */
+const DAMAGED = /\b(?:cropped|cut off|distorted|malformed|melted|floating|merged)\b/i;
+/** Other words about the object do not matter here. Its shape has a check of its own. */
 const wantsCharacter = (issue) => {
   const text = String(issue || '');
-  return (LICENSED.test(text) || charactersIn(text).length > 0) && FALLS_SHORT.test(text) && !REAL_FAULT.test(text);
+  return (LICENSED.test(text) || charactersIn(text).length > 0) && FALLS_SHORT.test(text) && !UNINVITED.test(text) && !DAMAGED.test(text);
 };
 
 /** A complaint that a picture shows a known character. It counts only for characters the story never mentions. */
 const objectsToCharacter = (issue, allowed = []) => {
   const names = charactersIn(issue);
-  return !REAL_FAULT.test(String(issue || '').replace(/not allowed/gi, '')) && /\b(?:recogni[sz]able|licensed|copyright\w*|trademark\w*|characters?|protected|not allowed)\b/i.test(issue)
+  return !DAMAGED.test(issue) && !UNINVITED.test(String(issue || '').replace(/not allowed/gi, '')) && /\b(?:recogni[sz]able|licensed|copyright\w*|trademark\w*|characters?|protected|not allowed)\b/i.test(issue)
     && names.length > 0 && names.every((name) => allowed.includes(name));
 };
 
@@ -280,8 +370,13 @@ module.exports = {
   dependsOnText,
   fitsShownCharacters,
   hintsAtCharacter,
+  isAboutOrdering,
   isDetail,
   isIncidentalMark,
+  isOnlyPhone,
+  isShapeless,
+  isUnknownBuilding,
+  knownLook,
   layoutOf,
   lookFromArticle,
   mentionsEra,
@@ -291,9 +386,13 @@ module.exports = {
   repeatsHeldPhone,
   repeatsScene,
   sceneOf,
+  showsOrder,
+  showsUnknownBuilding,
   wantsCharacter,
+  withClearShape,
   withoutCharacterWord,
   withoutInventedEra,
+  withoutInventedLook,
   withoutTextRequests,
   withoutTightCrop,
 };

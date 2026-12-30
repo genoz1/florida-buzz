@@ -38,6 +38,7 @@ const {
   reviewQuestion,
   safeCorrection,
   safeShot,
+  sameSubject,
   settingShots,
   shotCharacters,
   shotCost,
@@ -51,7 +52,8 @@ const {
 } = require('./stillBriefs');
 const { withArticleText } = require('./stillArticles');
 const {
-  closestPictures, hintsAtCharacter, isIncidentalMark, objectsToCharacter, repeatLevel, repeatsHeldPhone, repeatsScene, wantsCharacter,
+  FIGURE, closestPictures, hintsAtCharacter, isAboutOrdering, isIncidentalMark, isShapeless, isUnknownBuilding, objectsToCharacter,
+  repeatLevel, repeatsHeldPhone, repeatsScene, showsOrder, showsUnknownBuilding, wantsCharacter,
 } = require('./stillRules');
 const { attractionsIn, charactersIn, maskCharacters } = require('./stillSubjects');
 const {
@@ -238,7 +240,6 @@ function parseJsonObject(value) {
 }
 
 const MAX_STILL_ATTEMPTS = 5;
-const MAX_CHARACTER_REFUSALS = 2;
 
 function briefKeyOf(scene) {
   return scene.briefKey || scene.storyKey || `${scene.segmentSlug}:${scene.planLabel || scene.label || ''}`;
@@ -338,11 +339,11 @@ function blockedSubjects(item) {
     .map((attempt) => attempt.subject);
 }
 
-/** The characters in each request an image service refused, one entry per refusal. */
+/** Only the characters named in requests an image service refused. Every other one can still be tried. */
 function refusedCharactersOf(item) {
   return (item?.generation_attempts || [])
-    .filter((attempt) => isModerationKind(attempt.outcome) && attempt.characters?.length)
-    .map((attempt) => attempt.characters);
+    .filter((attempt) => isModerationKind(attempt.outcome))
+    .flatMap((attempt) => (attempt.characters?.length ? attempt.characters : charactersIn(attempt.subject, { venues: true })));
 }
 
 const failedChecks = (checks) => Object.keys(STORY_IMAGE_CHECKS).filter((name) => checks?.[name] === false);
@@ -420,39 +421,50 @@ function createVideoPipeline({
   /**
    * Apply the rules a reviewer applies unevenly, going by its own description:
    * tiny marks and missing characters are never faults, characters from the story
-   * are never extra, and the same scene twice in one story is always a repeat.
+   * are never extra, and the same scene twice in one story is always a repeat. So are
+   * a shapeless product, a little-known ride building, and food ordering with no sign of it.
    */
-  function settleReview(review, shot, { siblings = [], used = [], characters = [] } = {}) {
+  function settleReview(review, shot, { siblings = [], used = [], characters = [], headline = '', evidence = '' } = {}) {
     if (!review?.checks) return review;
     const checks = { ...review.checks };
     const named = Object.values(STORY_IMAGE_CHECKS);
     const listed = review.issues.filter((issue) => !named.includes(issue));
     const aboutCharacters = (issue) => wantsCharacter(issue) || objectsToCharacter(issue, characters);
-    const real = listed.filter((issue) => !isIncidentalMark(issue) && !aboutCharacters(issue));
-    if (listed.length && !real.length && listed.some(aboutCharacters)) {
-      // The product still has to be there. Only which figure it shows is left open.
-      const thing = maskCharacters(shot.subject, charactersIn(shot.subject));
-      for (const name of ['matches_story', 'matches_passage', 'true_to_article']) checks[name] = true;
-      if (overlap(thing, review.shows) >= 0.4) checks.shows_subject = true;
+    const about = `${shot.subject}. ${shot.story || ''}. ${headline}`;
+    const shapeless = FIGURE.test(about) && isShapeless(review.shows, evidence);
+    // The product still has to be there. Only which figure it shows is left open.
+    const thing = maskCharacters(shot.subject, charactersIn(shot.subject));
+    const present = overlap(thing, review.shows) >= 0.4 || (FIGURE.test(about) && FIGURE.test(review.shows));
+    const real = listed.filter((issue) => !isIncidentalMark(issue) && !(present && aboutCharacters(issue)));
+    if (present && listed.length && !real.length && listed.some(aboutCharacters)) {
+      for (const name of ['matches_story', 'matches_passage', 'shows_subject', 'true_to_article', 'finished_object']) checks[name] = true;
     }
     const seen = charactersIn(`${review.shows} ${listed.join(' ')}`);
     if (checks.no_added_character === false && seen.length && seen.every((name) => characters.includes(name))) checks.no_added_character = true;
     const repeats = !shot.direction && (repeatsHeldPhone(review.shows, [...siblings, ...used]) || repeatsScene(review.shows, siblings));
-    const repeated = repeats && checks.not_duplicate;
-    if (repeated) checks.not_duplicate = false;
+    const found = [
+      repeats && ['not_duplicate', 'Show a different object, place or moment from the story.'],
+      shapeless && ['finished_object', 'Show one finished carving with a clear shape anyone could name, such as an animal.'],
+      !shot.direction && showsUnknownBuilding(review.shows) && ['no_invented_original', 'Show an object or an interior from the story, not the outside of the building.'],
+      !shot.direction && review.shows && isAboutOrdering(about) && !showsOrder(review.shows)
+        && ['shows_service', 'Add plain paper food bags waiting on the counter, clearly visible.'],
+    ].filter((entry) => entry && checks[entry[0]] !== false);
+    for (const [name] of found) checks[name] = false;
     const failed = failedChecks(checks);
     const forgiven = real.length < listed.length || failedChecks(review.checks).some((name) => checks[name]);
-    if (!forgiven && !repeated) return review;
+    if (!forgiven && !found.length) return review;
     const fine = !failed.length && !real.length;
     return {
       ...review,
       acceptable: fine,
       relevanceAcceptable: fine,
       issues: [...failed.map((name) => STORY_IMAGE_CHECKS[name]), ...real],
-      correction: fine ? '' : repeated ? 'Show a different object, place or moment from the story.' : review.correction,
+      correction: fine ? '' : found.map(([, fix]) => fix)[0] || review.correction,
       checks,
     };
   }
+
+  const evidenceOf = (scene, note = '') => [note, storyOf(scene), ...(scene.storySources || []).map((source) => `${source.title || ''} ${source.summary || ''} ${source.article || ''}`)].join(' ');
 
   async function reviewStillBuffer(buffer, scene, shot, about = {}) {
     const { validateGeneratedImage, assertCompletedReview } = require('../imageValidation');
@@ -524,7 +536,7 @@ function createVideoPipeline({
     if (mentionsGarbledText(`${raw.shows}. ${raw.issues.join('. ')}`)) checks.clean_lettering = false;
     const rides = attractionsIn(raw.shows);
     if (siblings.some((picture) => attractionsIn(`${picture.shows || ''}. ${picture.subject || ''}`).some((ride) => rides.includes(ride)))) checks.not_duplicate = false;
-    const review = settleReview({ ...raw, checks }, shot, { siblings, used, characters });
+    const review = settleReview({ ...raw, checks }, shot, { siblings, used, characters, headline: scene.label, evidence: evidenceOf(scene) });
     const fit = (entry) => overlap(raw.shows, entry.passage || entry.caption || '');
     const best = scenes[raw.bestPassage - 1] || [...scenes].sort((a, b) => fit(b) - fit(a))[0];
     return {
@@ -843,6 +855,8 @@ function createVideoPipeline({
    * A rejected shot gets one corrected retry, unless the subject itself was wrong.
    * A blocked or twice-rejected shot is dropped and the next distinct subject from
    * the same story is tried. The last attempt is a simple view of a plain object.
+   * What an editor typed is always tried first, once, even after an earlier block.
+   * `directionNote` says when the picture is not what was typed, and why.
    * `siblings` are the loaded pictures of this story, `used` those of the other stories.
    */
   async function buildVerifiedTopicStill(scene, {
@@ -868,28 +882,40 @@ function createVideoPipeline({
     const index = Number(scene.shotIndex ?? scene.imageIndex) || 0;
     const passage = scene.passage || scene.caption || '';
     const characters = [...new Set([...storyCharacters(story, sources), ...charactersIn(note)])];
-    const about = { headline: brief.headline || scene.label, siblings, used, characters };
+    const about = { headline: brief.headline || scene.label, siblings, used, characters, evidence: evidenceOf(scene, note) };
     const taken = [...siblings.map((picture) => ({ ...picture, sameStory: true })), ...used];
     const blocked = [...blockedBefore];
     const attempts = [];
-    const refusedNames = new Set(refusedCharacters.flat());
-    let characterRefusals = refusedCharacters.length;
-    // Two refusals settle it for the story, and the last two attempts are never spent on another one.
-    const withoutCharacters = () => characterRefusals >= MAX_CHARACTER_REFUSALS || (characterRefusals > 0 && attempts.length >= MAX_STILL_ATTEMPTS - 2);
+    const refusedNames = new Set(refusedCharacters);
+    let refusedHere = false;
+    // After a refusal on this card, its last two attempts show no character, so the card still finishes.
+    const withoutCharacters = () => refusedHere && attempts.length >= MAX_STILL_ATTEMPTS - 2;
     /** The same request again, or a refused character under its own name or in other words. */
     const isBlocked = (shot) => {
-      if (blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase() || overlap(subject, shot.subject) >= 0.75)) return true;
-      if (!characterRefusals) return false;
+      if (blocked.some((subject) => sameSubject(subject, shot.subject, brief.topic))) return true;
+      if (!refusedNames.size) return false;
       const names = shotCharacters(shot, { places: true });
-      if (names.some((name) => refusedNames.has(name)) || (names.length && withoutCharacters())) return true;
-      return !names.length && hintsAtCharacter(`${shot.subject} ${shot.prompt} ${shot.facts || ''}`);
+      if (names.length) return withoutCharacters() || names.some((name) => refusedNames.has(name));
+      return hintsAtCharacter(`${shot.subject} ${shot.prompt} ${shot.facts || ''}`);
     };
 
     let queue = shotsForStill(brief, index, { skip, used: taken, blocked }).filter((shot) => !isBlocked(shot));
+    let typed = null;
+    let directionFailed = '';
     if (note) {
       const directed = await writeDirectedShots({ aiText, direction: note, brief, story, sources, passage });
+      typed = directed[0] || null;
       queue = [...directed, ...queue.filter((shot) => !directed.some((d) => d.subject === shot.subject))];
     }
+    /** What the card says when the picture is not, or not fully, what the editor typed. */
+    const directionNote = (shown) => {
+      if (!note) return '';
+      const quoted = `“${note.length > 140 ? `${note.slice(0, 140).trim()}…` : note}”`;
+      if (!typed) return `Your direction ${quoted} was not used, because real people and characters from outside Disney are never shown.`;
+      if (!shown?.direction && directionFailed) return `${directionFailed.replace('%', () => quoted)} This picture shows something else from the story.`;
+      return typed.leftOut
+        ? `Real people are never shown, so the picture follows the rest of your direction ${quoted}.` : '';
+    };
 
     if (!force && queue[0]) {
       const existing = await findAsset(storagePath);
@@ -931,21 +957,29 @@ function createVideoPipeline({
     const misread = new Set();
     const usedShots = [];
     const isRepeat = (s) => repeatLevel(s, taken) === 2;
+    /** The other card of this story already shows this, so the picture would always be turned down. */
+    const repeatsSibling = (s) => !s.direction && repeatLevel(s, siblings.map((picture) => ({ ...picture, sameStory: true }))) === 2;
+    const misses = (check) => attempts.filter((a) => a.failed_checks?.includes(check)).length;
+    /** Unnamed figures came out shapeless twice, or once with a single attempt left, or an unknown building was invented. */
+    const comesOutWrong = (s) => (FIGURE.test(s.subject) && !shotCharacters(s).length
+        && misses('finished_object') >= (attempts.length === MAX_STILL_ATTEMPTS - 1 ? 1 : 2))
+      || (isUnknownBuilding(s.subject) && misses('no_invented_original') > 0);
     // Only wrong or refused pictures so far, so a simple view of a plain object can still save the card.
     const lastChance = () => {
-      if (attempts.length !== MAX_STILL_ATTEMPTS - 1 || note
+      if (attempts.length !== MAX_STILL_ATTEMPTS - 1 || (note && !directionFailed)
         || !attempts.every((a) => a.outcome === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE || isModerationKind(a.outcome))) return null;
       const plain = [...usedShots.filter((s) => !misread.has(s.subject)), ...queue]
-        .find((s) => !isBlocked(s) && !isRepeat(s));
+        .find((s) => !s.direction && !isBlocked(s) && !isRepeat(s) && !comesOutWrong(s));
       return plain ? safeShot(plain) : null;
     };
     const askForMore = async () => {
       askedForMore = true;
       const more = await writeAlternateShots({
-        aiText, brief, story, sources, passage, blocked, used: taken, withoutCharacters: characterRefusals > 0,
+        aiText, brief, story, sources, passage, blocked, used: taken,
+        refusedNames: [...refusedNames], withoutCharacters: withoutCharacters(),
         at: planned ? index : null, tried: [...tried, ...blockedBefore, ...skip],
       });
-      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !queue.some((q) => q.subject === candidate.subject)));
+      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !comesOutWrong(candidate) && !queue.some((q) => q.subject === candidate.subject)));
       queue = arrange(queue);
     };
     const planned = queue.some((s) => Number.isInteger(s.passage));
@@ -958,7 +992,7 @@ function createVideoPipeline({
       const plain = lastChance();
       if (plain) { shot = plain; correction = ''; repeats = 1; }
       if (!shot) {
-        queue = queue.filter((candidate) => !isBlocked(candidate));
+        queue = queue.filter((candidate) => (candidate === typed && !attempts.length) || (!isBlocked(candidate) && !comesOutWrong(candidate)));
         // Ask for new subjects when only repeats, screens or refused ones are left.
         if (!askedForMore && (needsBetter() || refused >= 2)) {
           await askForMore();
@@ -966,6 +1000,7 @@ function createVideoPipeline({
             queue.push(...shotsForStill(brief, index + 1).filter((candidate) => !isBlocked(candidate)));
           }
         }
+        if (askedForMore) queue = queue.filter((candidate) => !repeatsSibling(candidate));
         // Refusals and rejections may use up every subject a story has. Where it happens can always be photographed.
         if (!queue.length) queue.push(...settingShots({ brief, story, sources }).filter((s) => !isBlocked(s) && !tried.includes(s.subject) && !isRepeat(s)));
         shot = queue.shift() || null;
@@ -992,14 +1027,19 @@ function createVideoPipeline({
         const accepted = await acceptGeneratedStill(scene, storagePath, result);
         if (accepted?.ok) {
           console.log(`[podcasts] Original story still generated for ${scene.label}: ${shot.subject}`);
-          return { ...accepted, brief, shot, prompt: result.prompt, attempts, shows: result.shows };
+          return { ...accepted, brief, shot, prompt: result.prompt, attempts, shows: result.shows, directionNote: directionNote(shot) };
         }
-        return { ...(accepted || failedStillResult(scene, storagePath, result, 'image_unavailable')), brief, shot, prompt: result.prompt, attempts };
+        return { ...(accepted || failedStillResult(scene, storagePath, result, 'image_unavailable')), brief, shot, prompt: result.prompt, attempts, directionNote: directionNote(shot) };
       }
       last = { ...result, shot };
+      if (shot.direction && !directionFailed.startsWith('OpenAI blocked')) {
+        directionFailed = isModerationKind(result.errorKind) ? 'OpenAI blocked your direction %. It was tried once and not reworded.'
+          : result.checks ? `The picture made for your direction % did not pass the check: ${rejectionReason(result)}`
+            : 'No picture could be made for your direction %.';
+      }
       if (result.image && (result.unavailable || result.errorKind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE)) {
-        const misses = result.checks ? failedChecks(result.checks).length : Object.keys(REVIEW_CHECKS).length;
-        if (!nearest || misses <= nearest.misses) nearest = { ...result, shot, misses };
+        const missed = result.checks ? failedChecks(result.checks).length : Object.keys(REVIEW_CHECKS).length;
+        if (!nearest || missed <= nearest.missed) nearest = { ...result, shot, missed };
       }
       const kind = result.errorKind;
       if (isFatalImageError(result.diagnostics)) break;
@@ -1015,10 +1055,11 @@ function createVideoPipeline({
         refused += 1;
         const names = shotCharacters(shot, { places: true });
         if (names.length) {
-          characterRefusals += 1;
+          refusedHere = true;
           names.forEach((name) => refusedNames.add(name));
         }
-        queue = arrange(queue.filter((candidate) => !isBlocked(candidate)));
+        // Another view of a refused direction would be the same request in other words.
+        queue = arrange(queue.filter((candidate) => !isBlocked(candidate) && !(shot.direction && candidate.direction)));
         shot = null;
         continue;
       }
@@ -1026,7 +1067,8 @@ function createVideoPipeline({
         const fix = safeCorrection(result.correction, brief.avoid, shotCharacters(shot));
         const missed = failedChecks(result.checks);
         // The subject cannot be fixed by drawing it again when it tells the wrong story or repeats a picture.
-        if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))) {
+        if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))
+          || comesOutWrong(shot)) {
           misread.add(shot.subject);
           shot = null;
           continue;
@@ -1066,6 +1108,7 @@ function createVideoPipeline({
       attempts,
       nearest,
       reviewReason: nearest ? rejectionReason(nearest) : '',
+      directionNote: directionNote(nearest?.shot),
     };
   }
 
@@ -1337,9 +1380,9 @@ function createVideoPipeline({
           source: shown ? 'needs_check' : previous.source || null,
           error: null,
           rejection_note: rejectionNote,
-          review_note: String(shown
+          review_note: [shown
             ? `No attempt passed the check. Closest try: ${why}`
-            : `The new pictures did not pass, so the earlier one was kept. ${why}`).slice(0, 500),
+            : `The new pictures did not pass, so the earlier one was kept. ${why}`, result.directionNote].filter(Boolean).join(' ').slice(0, 700),
           review_shows: shown ? shown.shows || '' : previous.review_shows || '',
           ...diagnostics,
         });
@@ -1350,6 +1393,7 @@ function createVideoPipeline({
         storagePath: result.storagePath,
         error: `${result.reason || decoded.reason}${result.correction ? `: ${result.correction}` : ''}`,
         rejection_note: rejectionNote,
+        review_note: result.directionNote || '',
         ...diagnostics,
       });
     }
@@ -1373,6 +1417,7 @@ function createVideoPipeline({
       rejection_note: note ?? '',
       error: null,
       review_version: REVIEW_VERSION,
+      review_note: result.directionNote || '',
       review_shows: result.shows || '',
     });
   }
@@ -1399,7 +1444,7 @@ function createVideoPipeline({
     const characters = storyCharacters(storyOf(scene), scene.storySources || []);
     const reviewed = item.source === 'story_image'
       ? await reviewStoryImage(buffer, [scene], { kind: storyImageKind(item.story_image?.url, { photos: true }) || 'ai', siblings, used: pictures.used, others })
-      : await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters });
+      : await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters, evidence: evidenceOf(scene) });
     if (reviewed.unavailable) throw new Error(reviewed.correction);
     return {
       status: reviewed.ok ? 'ready' : 'rejected',
@@ -1419,9 +1464,7 @@ function createVideoPipeline({
       (entry) => entry.kind === 'topic' && stillKey(entry.segmentSlug, entry.imageIndex) === stillId
     );
     if (!scene) throw new Error(`Still scene not found for ${stillId}`);
-    const { isWeakGenericDirection } = require('./videoVisuals');
-    // Ignore sticky generic "Magic Kingdom Christmas" notes — use the story instead.
-    const note = isWeakGenericDirection(direction) ? '' : String(direction || '').trim();
+    const note = String(direction || '').trim();
     const boardItems = episode.outline_json?.youtube_stills?.items || [];
     const previous = boardItems.find((item) => item.id === stillId) || null;
     const briefs = storedBriefs(boardItems);

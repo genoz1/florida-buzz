@@ -231,6 +231,18 @@ When the article behind a story has an image our news process made with AI (`ai-
 - Approval stays manual, and approved cards are not changed.
 - Photos copied from source sites (`src-article-…`) have no recorded permission. They stay unused unless `PODCASTS_STILLS_STORY_PHOTOS=true`. Guide, review and older `article-…` images are never used, because their names do not say where they came from.
 
+### What a still must show
+
+Every generated picture gets the same checks. Besides telling the right story in the right place without repeating another picture:
+
+- A product or artwork must have a finished shape a viewer can name. A carving never has to be a Disney or Star Wars character, but a stump or an abstract form is turned down unless the article calls the work abstract.
+- A picture may not make up how one particular building looks, or put an invented title or name on a product. The writer leaves out a building's shape, color and material unless the article gives them. An untitled stand-in, such as a book with a plain cover, is allowed on a generated picture but not on a story image.
+- A story about doing something, such as mobile ordering, must show it: food bags, a pickup shelf, or a phone in use at the place. An episode has at most one phone picture.
+
+**Blocked characters.** When OpenAI blocks a picture of a character, only that character is dropped, on both cards of the story and on later redos. A blocked request is never reworded. After a block, a card's last two of five attempts show no character, so the card can still finish.
+
+**Directions.** What is typed under **Reject & regenerate** is always tried first, and once more even if that character was blocked before. If it is blocked or fails the check, another picture from the story is made and the card says what happened. Real people are never shown, and the card says so when a name was left out.
+
 ### Video approval and interrupted renders
 
 For a published episode, approving the last outstanding still (individually, in bulk, or with Approve all) queues video creation automatically when YouTube is enabled. The Create YouTube video button remains available for retries. Repeated clicks in the single web instance do not launch parallel renders, and an existing upload is reused.

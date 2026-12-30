@@ -6,6 +6,8 @@ const { Jimp } = require('jimp');
 const { articles } = require('./fixtures/podcast-articles.json');
 const liveRun = require('./fixtures/stills-live-run.json');
 const liveRun2 = require('./fixtures/stills-live-run-2.json');
+const liveRun3 = require('./fixtures/stills-live-run-3.json');
+const replay = require('./fixtures/stills-replay.json');
 const stories = require('./fixtures/podcast-stories.json');
 const { validateGeneratedImage } = require('../lib/imageValidation');
 const { createMemoryStore } = require('../lib/podcasts/memoryStore');
@@ -27,9 +29,9 @@ const {
 } = require('../lib/podcasts/stillBriefs');
 const { plainArticleText, withArticleText } = require('../lib/podcasts/stillArticles');
 const {
-  closedLook, closestPictures, dependsOnText, fitsShownCharacters, hintsAtCharacter, isIncidentalMark, layoutOf, quotedFact,
-  repeatLevel, repeatsHeldPhone, repeatsScene, wantsCharacter,
-  withoutCharacterWord, withoutInventedEra, withoutTextRequests,
+  closedLook, closestPictures, dependsOnText, fitsShownCharacters, hintsAtCharacter, isAboutOrdering, isIncidentalMark, isShapeless,
+  isUnknownBuilding, knownLook, layoutOf, quotedFact, repeatLevel, repeatsHeldPhone, repeatsScene, showsOrder, showsUnknownBuilding,
+  wantsCharacter, withClearShape, withoutCharacterWord, withoutInventedEra, withoutInventedLook, withoutTextRequests,
 } = require('../lib/podcasts/stillRules');
 const { charactersIn, completeSubject, isPlaceOrBrand, isVenueName, subjectProblem } = require('../lib/podcasts/stillSubjects');
 const { createVideoPipeline } = require('../lib/podcasts/videoPipeline');
@@ -76,7 +78,7 @@ const CRUISE = {
 };
 
 /** A pipeline and board with a fake image model and a scripted reviewer. */
-async function studio({ episode: data = CRUISE, review = () => accept(), aiText = null, generate = photo } = {}) {
+async function studio({ episode: data = CRUISE, review = (_n, input) => accept(input.subject), aiText = null, generate = photo } = {}) {
   const files = new Map();
   const prompts = [];
   const reviews = [];
@@ -514,7 +516,7 @@ const recordedWriter = (asked = []) => ({
 });
 const finalOf = (id) => liveRun.cards.find((card) => card.id === id);
 
-test('the recorded subjects are reordered so no card repeats a layout, shows a phone, or needs a sixth attempt', async () => {
+test('the recorded subjects are reordered so no card repeats a layout, shows a second phone, or needs a sixth attempt', async () => {
   const asked = [];
   // The image service refuses what it refused in the real run: subjects that ask for characters.
   const refused = () => Object.assign(new Error('blocked'), { status: 400, code: 'moderation_blocked', type: 'image_generation_user_error' });
@@ -534,13 +536,13 @@ test('the recorded subjects are reordered so no card repeats a layout, shows a p
   const seen = [];
   for (const item of items) {
     const { subject } = item.visual_shot;
-    assert.equal(dependsOnText(subject), false, `${item.id}: ${subject}`);
+    assert.equal(dependsOnText(subject), item.id === 'story-2-1', `${item.id}: ${subject}`);
     assert.doesNotMatch(subject, /character|vintage|archival|knot and rough/i, item.id);
     assert.ok(repeatLevel({ subject }, seen.map((row) => ({ ...row, sameStory: row.segment === item.segment_slug }))) < 2, `${item.id}: ${subject}`);
     seen.push({ subject, segment: item.segment_slug });
   }
-  // Every shot planned for this passage was a phone, so new subjects were requested before any picture was made.
-  assert.equal(items.find((item) => item.id === 'story-2-1').visual_shot.subject, 'resort restaurant tray with a wrapped mobile order meal');
+  // Every shot planned for this passage was a phone. The one in use at the counter shows the ordering, and it is the only phone.
+  assert.equal(items.find((item) => item.id === 'story-2-1').visual_shot.subject, 'guest hand using a smartphone beside a resort hotel dining pickup counter');
   const later = asked[asked.length - 1];
   assert.ok(later.other_pictures.length >= 8, 'the writer is told what the episode already shows');
 });
@@ -555,7 +557,7 @@ test('every card still finishes when the stricter reviewer turns down the first 
       counts.set(card, (counts.get(card) || 0) + 1);
       if (counts.get(card) === 1) return refuse('true_to_article');
       if (counts.get(card) === 2) return refuse('not_duplicate');
-      return accept();
+      return accept(input.subject);
     },
   });
   const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
@@ -791,7 +793,8 @@ test('each card gets its own moment, and new subjects are asked for when both pa
   const s = await studio({ episode: { stories: [DEC29.stories[1], DEC29.stories[3]], sources: DEC29.sources }, aiText: secondWriter({ asked, more }) });
   const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
   assert.equal(s.prompts.length, 4, 'nothing is drawn only to be thrown away');
-  assert.match(items[1].visual_shot.subject, /lobby seating/);
+  // The episode has no other phone, so one in use beside the food may show the ordering.
+  assert.match(items[1].visual_shot.subject, /using a smartphone beside a meal tray/);
   assert.match(items[3].visual_shot.subject, /greeting line/);
   // The writer said part 0. The words it quoted are spoken in part 1.
   assert.equal(items[3].visual_shot.passage, 1);
@@ -856,8 +859,7 @@ test('a story about characters names them plainly, and only the ones it mentions
 
 test('no picture is rejected for being, or for not being, a character of the story', async () => {
   const [stump, animals, woman] = liveRun2.reviews.filter((row) => row.card === 'story-3-0' && !row.final);
-  assert.ok(stump.issues.every((issue) => !wantsCharacter(issue)), 'a rough block is still a fault');
-  for (const row of [animals, woman]) assert.ok(row.issues.every(wantsCharacter), row.issues.join(' '));
+  for (const row of [stump, animals, woman]) assert.ok(row.issues.every(wantsCharacter), row.issues.join(' '));
   assert.equal(wantsCharacter('Goofy is added and the story never mentions this character.'), false);
   const answer = (row) => ({ ...row, acceptable: false, relevanceAcceptable: false, checks: { ...passing, ...row.checks } });
   const tries = async (first) => {
@@ -867,7 +869,7 @@ test('no picture is rejected for being, or for not being, a character of the sto
     return board.items[0].generation_attempts.length;
   };
   assert.equal(await tries(answer(animals)), 1);
-  assert.equal(await tries(answer(stump)), 2);
+  assert.equal(await tries(answer(stump)), 2, 'a stump is turned down for its shape');
   const listed = { ...refuse('no_added_character', 'A painted Mickey Mouse sculpture on a pedestal.'), issues: ['The sculpture is a recognizable Mickey Mouse.'] };
   assert.equal(await tries(listed), 1, 'a character from the story is never extra');
   const generic = { ...refuse('shows_subject', 'A painted redwood bear sculpture on a gallery pedestal.'), issues: ['It shows a generic bear rather than Mickey Mouse.'] };
@@ -939,7 +941,8 @@ test('when every character request is refused, character stories still finish wi
       }
       for (const story of ['story-1', 'story-2']) {
         const refusals = items.filter((item) => item.segment_slug === story).flatMap((item) => item.generation_attempts).filter((attempt) => attempt.outcome.includes('moderation'));
-        assert.ok(refusals.length >= 1 && refusals.length <= 2, `${label}: ${refusals.length} refusals`);
+        const names = refusals.flatMap((attempt) => attempt.characters);
+        assert.equal(new Set(names).size, names.length, `${label}: a refused character is not asked for again`);
       }
     }
   }
@@ -989,4 +992,217 @@ test('ten cards redone on an older board avoid what the two kept pictures really
   assert.ok(asked.every((payload) => [...(payload.same_story_pictures || []), ...(payload.other_pictures || [])].some((text) => /clothing store entrance/.test(text))));
   assert.equal(s.reviews.filter((call) => /already used in the video/.test(call.reviewQuestion)).length, 2, 'each kept picture is described once');
   assert.ok(after.every((item, i) => i === 0 || i === 11 || item.generation_attempts.length <= 5));
+});
+
+/** Refuses any request naming one of these characters. */
+const refusingOnly = (s, names) => async () => {
+  if (charactersIn(s().prompts.at(-1), { venues: true }).some((name) => names.includes(name))) throw blockedError();
+  return photo();
+};
+const carvingWriter = () => secondWriter({ change: (brief) => ({ ...brief, shots: CARVINGS }) });
+
+test('a block drops only the character that was refused, on both cards of the story', async () => {
+  let s;
+  s = await studio({ episode: redwood, aiText: carvingWriter(), generate: (...args) => refusingOnly(() => s, ['mickey', 'minnie'])(...args) });
+  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.deepEqual(items.map((item) => item.status), ['ready', 'ready']);
+  const refused = items.flatMap((item) => item.generation_attempts).filter((attempt) => attempt.outcome.includes('moderation')).flatMap((attempt) => attempt.characters);
+  assert.equal(new Set(refused).size, refused.length, 'each refused character is asked for once');
+  for (const item of items) {
+    const shown = charactersIn(item.visual_shot.subject);
+    assert.equal(shown.length, 1, `${item.id} still shows a character: ${item.visual_shot.subject}`);
+    assert.ok(!['mickey', 'minnie'].includes(shown[0]));
+  }
+});
+
+test('blocks saved by the earlier version only rule out the characters they name', async () => {
+  let s;
+  s = await studio({ episode: redwood, aiText: carvingWriter(), generate: (...args) => refusingOnly(() => s, ['mickey', 'minnie'])(...args) });
+  const old = await olderBoard(s, ['ready', 'ready']);
+  // The attempts of card 3-0 as the third real run saved them. Older boards have no list of characters.
+  for (const characters of [true, false]) {
+    const saved = [['mickey', 'painted Mickey Mouse redwood sculpture on a gallery pedestal'], ['minnie', 'natural-finish Minnie Mouse redwood sculpture on a gallery pedestal']]
+      .map(([name, subject], i) => ({ attempt: i + 1, outcome: 'output_moderation', subject, ...(characters ? { characters: [name] } : {}) }));
+    await s.save({ status: 'ready_for_review', items: old.map((item, i) => (i ? item : { ...item, generation_attempts: saved })) });
+    s.prompts.length = 0;
+    await s.board.rejectStillsBulk(await s.read(), old.map((item) => item.id), '');
+    const after = await s.items();
+    assert.ok(after.every((item) => item.status === 'ready'));
+    assert.ok(s.prompts.every((prompt) => !/Mickey|Minnie/.test(prompt)), 'a refused character is not asked for again');
+    assert.ok(after.some((item) => charactersIn(item.visual_shot.subject).length), 'the others are still used');
+  }
+});
+
+test('a typed direction is always tried once, first and unchanged, even after a saved block', async () => {
+  const saved = ['Mickey Mouse', 'Minnie Mouse'].map((name, i) => ({ attempt: i + 1, outcome: 'output_moderation', subject: `painted ${name} redwood sculpture on a gallery pedestal`, characters: [charactersIn(name)[0]] }));
+  const redo = async ({ note, refuses = [], review }) => {
+    let s;
+    s = await studio({ episode: redwood, aiText: carvingWriter(), review, generate: (...args) => refusingOnly(() => s, refuses)(...args) });
+    const old = await olderBoard(s, ['ready', 'ready']);
+    await s.save({ status: 'ready_for_review', items: old.map((item, i) => (i ? item : { ...item, generation_attempts: saved })) });
+    await s.board.rejectStill(await s.read(), old[0].id, note);
+    const [card, other] = await s.items();
+    assert.equal(other.public_url, old[1].public_url);
+    return { card, s };
+  };
+
+  // The direction that was silently replaced on the board of the third run.
+  const helmet = await redo({ note: 'Mandalorian helmet carving' });
+  assert.match(helmet.card.visual_shot.subject, /Mandalorian helmet carving/i);
+  assert.equal(helmet.s.prompts.length, 1);
+  assert.equal(helmet.card.review_note, '');
+
+  // A character refused earlier gets one more try when Gene asks for it by name, and it can work.
+  const works = await redo({ note: 'painted Mickey Mouse redwood sculpture on a gallery pedestal' });
+  assert.match(works.card.visual_shot.subject, /Mickey/);
+  assert.equal(works.card.review_note, '');
+
+  const blocked = await redo({ note: 'painted Mickey Mouse redwood sculpture on a gallery pedestal', refuses: ['mickey'] });
+  assert.equal(blocked.card.status, 'ready');
+  assert.match(blocked.s.prompts[0], /Mickey/);
+  assert.equal(blocked.s.prompts.filter((prompt) => /Mickey/.test(prompt)).length, 1, 'tried once, never reworded');
+  assert.ok(blocked.card.generation_attempts.slice(saved.length + 1).every((attempt) => !hintsAtCharacter(attempt.subject) || charactersIn(attempt.subject).length));
+  assert.match(blocked.card.review_note, /^OpenAI blocked your direction “painted Mickey Mouse.*”\. It was tried once and not reworded\. This picture shows something else/);
+
+  // A picture that was made but failed the check says so too.
+  const failed = await redo({
+    note: 'glass case of redwood owls',
+    review: (_n, input) => (/owls/.test(input.subject) ? refuse('shows_subject', 'An empty glass case.') : accept(input.subject)),
+  });
+  assert.equal(failed.card.status, 'ready');
+  assert.doesNotMatch(failed.card.visual_shot.subject, /owls/);
+  assert.match(failed.card.review_note, /did not pass the check.*This picture shows something else/);
+});
+
+test('a short or general direction is used, and leaving out a real person is said on the card', async () => {
+  const ship = { passage: 0, moment: '', subject: 'cruise ship scale model in a glass case', location: 'EPCOT', lighting: 'indoor', prompt: 'One whole cruise ship model.', place: '', facts: '' };
+  // The writer leaves the person out, with and without saying so.
+  for (const avoid of [['Tom Hanks'], []]) {
+    const s = await studio({ aiText: { generateText: async (_system, user) => {
+      const typed = JSON.parse(user).direction || '';
+      const shots = /Christmas/.test(typed) ? [] : [ship];
+      return JSON.stringify({ headline: 'Cruise Display Opens', description: '', topic: 'cruise ship display', avoid: /Hanks/.test(typed) ? avoid : [], shots });
+    } } });
+    const [card] = await olderBoard(s, ['ready', 'ready']);
+    await s.board.rejectStill(await s.read(), card.id, 'Magic Kingdom at Christmas');
+    assert.match(s.prompts[0], /Magic Kingdom at Christmas/i);
+    assert.equal((await s.items())[0].review_note, '');
+    await s.board.rejectStill(await s.read(), card.id, 'Tom Hanks waving to fans');
+    assert.ok(s.prompts.every((prompt) => !/Hanks/.test(prompt)));
+    assert.match((await s.items())[0].review_note, /^Real people are never shown/);
+  }
+});
+
+const run3 = (card, final = true) => liveRun3.reviews.find((row) => row.card === card && row.final === final);
+
+test('a "not a character" refusal is overturned whatever else it says, and a shapeless piece still fails', async () => {
+  const five = run3('story-3-0', false);
+  assert.ok(five.issues.some((issue) => /abstract/i.test(issue)));
+  assert.ok(five.issues.every(wantsCharacter), five.issues.join(' '));
+  const verdict = async (row, change = {}) => {
+    const s = await studio({
+      episode: redwood, aiText: carvingWriter(),
+      review: (n) => (n === 1 ? { ...row, relevanceAcceptable: row.acceptable, checks: { ...passing, ...row.checks }, ...change } : accept(`carving ${n}`)),
+    });
+    return (await s.pipeline.prepareStillsBoard(await s.read(), { force: true })).items[0].generation_attempts[0];
+  };
+  const complaint = { ...five, acceptable: false };
+  const animals = await verdict(complaint, { shows: 'Five finished redwood animal carvings, a bear, an owl, a fox, a heron and a turtle, on white pedestals.' });
+  assert.equal(animals.outcome, 'accepted', 'the same complaint about finished animals is overturned');
+  // The two pictures the live reviewer passed.
+  for (const id of ['story-3-0', 'story-3-1']) {
+    const attempt = await verdict({ ...run3(id), acceptable: true });
+    assert.deepEqual(attempt.failed_checks, ['finished_object'], id);
+  }
+  assert.equal(isShapeless('A twisted, abstract wood form on a pedestal.', 'an abstract sculpture show'), false, 'an abstract work may look abstract');
+  assert.equal(isShapeless('A carved owl with a smooth finish, not a rough block.'), false);
+  assert.equal(isShapeless('A carved wooden bear with rough bark at its base.'), false);
+});
+
+test('a building\'s look is never guessed, and a little-known ride building is not accepted from its picture', async () => {
+  const article = 'Cosmic Rewind is open late. The new theater is a round white building beside the lake.';
+  assert.equal(withoutInventedLook('Cosmic Rewind circular ride building and illuminated forecourt', article), 'Cosmic Rewind ride building and illuminated forecourt');
+  assert.equal(withoutInventedLook('a round white building beside the lake', article), 'a round white building beside the lake', 'the article says so');
+  assert.equal(withoutInventedLook('a futuristic pavilion at night', article), 'a pavilion at night');
+  for (const kept of ['Spaceship Earth, a geodesic sphere, at night', 'TRON canopy, a curved glowing structure', 'curved glass case of ship models', 'white ocean cruise ship models', 'carved wooden castle tower sculpture', 'round exhibit table']) {
+    assert.equal(withoutInventedLook(kept, ''), kept);
+  }
+  assert.equal(knownLook('The attraction is a large silver domed pavilion', article), '');
+  assert.equal(knownLook('Glass cases and framed art line the gallery', article), 'Glass cases and framed art line the gallery');
+  for (const subject of ['Guardians of the Galaxy: Cosmic Rewind ride building at night', 'Cosmic Rewind at night', 'ride pavilion entrance']) assert.equal(isUnknownBuilding(subject), true, subject);
+  for (const subject of ['Spaceship Earth at night', 'TRON canopy at night', 'closed clothing store entrance', 'quick-service counter under a canopy', 'cruise ship models in a glass case', 'castle tower sculpture on a pedestal']) assert.equal(isUnknownBuilding(subject), false, subject);
+
+  const still = planOf(DEC29).find((entry) => cardOf(entry) === 'story-1-1');
+  const brief = await writeStoryBrief({
+    aiText: { generateText: async () => JSON.stringify(liveRun3.briefs['story-1']) }, story: still.story, sources: still.storySources, storyKey: 'k', passages: still.briefPassages,
+  });
+  assert.doesNotMatch(brief.shots.map((shot) => shotPrompt(shot)).join(' '), /\bcircular\b/i);
+  const building = run3('story-1-1');
+  assert.equal(showsUnknownBuilding(building.shows), true);
+  const s = await studio({
+    episode: { stories: [DEC29.stories[0]], sources: DEC29.sources },
+    review: (n) => (n === 1 ? accept(building.shows) : accept(`snacks ${n}`)),
+  });
+  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.deepEqual(items[0].generation_attempts[0].failed_checks, ['no_invented_original']);
+  assert.ok(items.every((item) => item.status === 'ready'));
+});
+
+test('a story about ordering always shows the order, in the request and in the picture', async () => {
+  for (const about of ['resort mobile ordering', 'Order ahead at Disney hotels', 'online ordering']) assert.equal(isAboutOrdering(about), true, about);
+  for (const about of ['cruise ship display', 'After Hours in order of price', 'holiday breakfast']) assert.equal(isAboutOrdering(about), false, about);
+  const counter = run3('story-2-1');
+  assert.equal(showsOrder(counter.shows), false);
+  assert.equal(showsOrder('A counter with no bags or phones.'), false);
+  const still = planOf(DEC29).find((entry) => cardOf(entry) === 'story-2-1');
+  const brief = await writeStoryBrief({
+    aiText: { generateText: async () => JSON.stringify(liveRun3.briefs['story-2']) }, story: still.story, sources: still.storySources, storyKey: 'k', passages: still.briefPassages,
+  });
+  assert.ok(brief.shots.length >= 2);
+  for (const shot of brief.shots) assert.equal(showsOrder(shot.subject), true, shot.subject);
+  const s = await studio({
+    episode: { stories: [DEC29.stories[1]], sources: DEC29.sources },
+    review: (n, input) => (n === 1 ? accept(counter.shows) : accept(input.subject)),
+  });
+  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.deepEqual(items[0].generation_attempts[0].failed_checks, ['shows_service']);
+  assert.match(s.prompts[1], /paper food bags/);
+  assert.ok(items.every((item) => item.status === 'ready'));
+  assert.ok(items.filter((item) => /phone/i.test(item.visual_shot.subject)).length <= 1);
+});
+
+test('every weak final picture of the three real runs fails the new rules, and the good ones pass', () => {
+  const finals = replay.reviews.filter((row) => row.used);
+  const wrong = finals.filter((row) => (row.person === 'weak') !== (row.failed.length > 0)).map((row) => row.picture);
+  // Abstract pieces a person called a borderline match. The same flaw made two later pictures weak.
+  assert.deepEqual(wrong, ['T1 3-1 try 3']);
+  assert.equal(finals.filter((row) => row.person === 'weak').length, 10);
+  // What the code decides by itself never fails a good picture.
+  for (const row of finals.filter((entry) => entry.person === 'good' && !wrong.includes(entry.picture))) {
+    assert.equal(isShapeless(row.shows), false, row.picture);
+    assert.equal(showsUnknownBuilding(row.shows), false, row.picture);
+    if (isAboutOrdering(row.story)) assert.equal(showsOrder(row.shows), true, row.picture);
+  }
+  for (const rule of [/finished_object: /, /shows_service: /, /no_invented_original: /, /a carved bird or fox passes/]) assert.match(STILL_REVIEW_INSTRUCTIONS, rule);
+});
+
+test('a carving is asked for with a clear shape, and cards finish even when every plain carving comes out shapeless', async () => {
+  assert.equal(withClearShape('salvaged redwood sculpture collection on pedestals'), 'salvaged redwood animal sculpture collection on pedestals');
+  assert.equal(withClearShape('painted redwood figure sculptures'), 'painted redwood animal sculptures');
+  for (const kept of ['painted Mickey Mouse redwood sculpture', 'redwood helmet-style sculpture', 'carved owl sculpture', 'cruise ship models']) assert.equal(withClearShape(kept), kept);
+  assert.equal(withClearShape('steel sculpture', 'an abstract sculpture show'), 'steel sculpture');
+  for (const more of [() => [], () => [wooden(0, 'natural redwood carving on a table'), wooden(0, 'redwood figurines on a shelf')]]) {
+    let s;
+    s = await studio({
+      episode: redwood,
+      aiText: secondWriter({ more, change: (brief) => ({ ...brief, shots: CARVINGS }) }),
+      generate: (...args) => refusingCharacters(() => s)(...args),
+      review: (_n, input) => accept(/sculpture|carving|figurine/i.test(input.subject) ? 'A twisted, abstract wood form on a pedestal.' : input.subject),
+    });
+    const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+    for (const item of items) {
+      assert.equal(item.status, 'ready', item.id);
+      assert.ok(item.generation_attempts.length <= 5);
+    }
+  }
 });
