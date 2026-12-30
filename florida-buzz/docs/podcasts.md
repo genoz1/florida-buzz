@@ -205,6 +205,7 @@ The feature is off until OAuth is configured:
 ```
 PODCASTS_YOUTUBE_ENABLED=false
 PODCASTS_YOUTUBE_IMAGES_PER_TOPIC=2
+PODCASTS_STILLS_STORY_PHOTOS=false
 PODCASTS_YOUTUBE_INTRO_SECONDS=8.3
 PODCASTS_YOUTUBE_PRIVACY=private
 YOUTUBE_CHANNEL_ID=UCYFeYqxaQ1ue1UK_4oqsNxw
@@ -220,6 +221,27 @@ New, unverified Google API projects may have API uploads restricted to private v
 The upload is idempotent: an existing `podcast_assets` row at `youtube/<episode-id>` prevents duplicate uploads.
 
 Published episodes can re-queue video work without changing podcast publish state via **Retry YouTube video** in admin (`POST /admin/podcasts/episodes/:id/youtube-retry`). Job start, still reuse/generate, skips, and failures are logged under `[podcasts] YouTube…`.
+
+### Story images on stills
+
+When the article behind a story has an image our news process made with AI (`ai-article-…`), one card of that story uses it instead of a new picture. It goes on the card whose passage it fits best, is trimmed to 16:9 without stretching, and is saved at 1920×1080. The other card gets a new, different picture.
+
+- The image must pass the same review as a generated picture. It is also turned down for a recognizable face, garbled lettering, an invented look for the real thing in the story, or softness at full screen. The card then says why, and a new picture is made. There is no default photo.
+- An image is offered once per board and never appears twice. **Reject & regenerate** always makes a new picture. **Regenerate selected** can use a story image the board has not shown yet, unless the card has a direction.
+- Approval stays manual, and approved cards are not changed.
+- Photos copied from source sites (`src-article-…`) have no recorded permission. They stay unused unless `PODCASTS_STILLS_STORY_PHOTOS=true`. Guide, review and older `article-…` images are never used, because their names do not say where they came from.
+
+### What a still must show
+
+Every generated picture gets the same checks. Besides telling the right story in the right place without repeating another picture:
+
+- A product or artwork must have a finished shape a viewer can name. A carving never has to be a Disney or Star Wars character, but a stump or an abstract form is turned down unless the article calls the work abstract.
+- A picture may not make up how one particular building looks, or put an invented title or name on a product. The writer leaves out a building's shape, color and material unless the article gives them. An untitled stand-in, such as a book with a plain cover, is allowed on a generated picture but not on a story image.
+- A story about doing something, such as mobile ordering, must show it: food bags, a pickup shelf, or a phone in use at the place. An episode has at most one phone picture.
+
+**Blocked characters.** When OpenAI blocks a picture of a character, only that character is dropped, on both cards of the story and on later redos. A blocked request is never reworded. Each card asks for a character once at most. If that picture is blocked or fails the check, the card moves on to other subjects from the story, and a story about wood carvings goes to finished animal carvings first.
+
+**Directions.** What is typed under **Reject & regenerate** is always tried first, and once more even if that character was blocked before. If it is blocked or fails the check, another picture from the story is made and the card says what happened. Real people are never shown, and the card says so when a name was left out.
 
 ### Video approval and interrupted renders
 

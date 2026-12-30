@@ -27,18 +27,40 @@ const {
 } = require('./stillsScriptPlan');
 const {
   BRIEF_VERSION,
+  REVIEW_CHECKS,
+  REVIEW_VERSION,
   STILL_REVIEW_INSTRUCTIONS,
   STILL_SIZE,
   STILL_STYLE,
+  animalCarvings,
+  arrangeShots,
   overlap,
+  recheckShot,
   reviewQuestion,
   safeCorrection,
+  safeShot,
+  sameSubject,
+  settingShots,
+  shotCharacters,
+  shotCost,
   shotPrompt,
   shotsForStill,
+  storyCharacters,
+  storyTopic,
   writeAlternateShots,
   writeDirectedShots,
   writeStoryBrief,
 } = require('./stillBriefs');
+const { withArticleText } = require('./stillArticles');
+const {
+  FIGURE, closestPictures, hintsAtCharacter, isAboutOrdering, isIncidentalMark, isShapeless, isUnknownBuilding, objectsToCharacter,
+  repeatLevel, repeatsHeldPhone, repeatsScene, showsOrder, showsUnknownBuilding, wantsCharacter,
+} = require('./stillRules');
+const { attractionsIn, charactersIn, maskCharacters } = require('./stillSubjects');
+const {
+  STORY_IMAGE_CHECKS, STORY_IMAGE_INSTRUCTIONS, fitStoryImage, mentionsGarbledText, storyImageKind, storyImageQuestion,
+} = require('./storyImages');
+const { imageIdentity } = require('../articleImages');
 const { alignCaptions } = require('./captionAlignment');
 const {
   fitCoverFrame,
@@ -231,30 +253,34 @@ function storyOf(scene) {
   return [label, story].filter(Boolean).join('. ');
 }
 
-function usableBrief(brief, scene) {
-  return Boolean(brief && brief.version === BRIEF_VERSION && brief.story_key === briefKeyOf(scene)
+function usableBrief(brief, scene, { anyVersion = false } = {}) {
+  return Boolean(brief && (anyVersion || brief.version === BRIEF_VERSION) && brief.story_key === briefKeyOf(scene)
     && Array.isArray(brief.shots) && brief.shots.length);
 }
 
-function storedBriefs(items = []) {
+/** `anyVersion` keeps older approved titles when only the text is needed, as in rendering. */
+function storedBriefs(items = [], { anyVersion = false } = {}) {
   const briefs = new Map();
+  briefs.anyVersion = anyVersion;
   for (const item of items || []) {
     const brief = item?.visual_brief;
-    if (brief?.story_key && brief.version === BRIEF_VERSION && brief.shots?.length) briefs.set(brief.story_key, brief);
+    if (brief?.story_key && (anyVersion || brief.version === BRIEF_VERSION) && brief.shots?.length) briefs.set(brief.story_key, brief);
   }
   return briefs;
 }
 
-async function briefForScene(scene, { aiText, episode, briefs }) {
+async function briefForScene(scene, { aiText, episode, briefs, used = [] }) {
   const key = briefKeyOf(scene);
   const known = briefs?.get(key);
-  if (usableBrief(known, scene) && (known.origin !== 'fallback' || !aiText?.generateText || briefs.fresh?.has(key))) return known;
+  if (usableBrief(known, scene, { anyVersion: briefs?.anyVersion }) && (known.origin !== 'fallback' || !aiText?.generateText || briefs.fresh?.has(key))) return known;
   const brief = await writeStoryBrief({
     aiText,
     story: storyOf(scene),
     sources: scene.storySources || [],
     storyKey: key,
     episodeTitle: episode?.title || '',
+    passages: scene.briefPassages?.length ? scene.briefPassages : [scene.passage || storyOf(scene)],
+    used,
   });
   if (briefs) {
     briefs.set(key, brief);
@@ -314,6 +340,22 @@ function blockedSubjects(item) {
     .map((attempt) => attempt.subject);
 }
 
+/** Only the characters named in requests an image service refused. Every other one can still be tried. */
+function refusedCharactersOf(item) {
+  return (item?.generation_attempts || [])
+    .filter((attempt) => isModerationKind(attempt.outcome))
+    .flatMap((attempt) => (attempt.characters?.length ? attempt.characters : charactersIn(attempt.subject, { venues: true })));
+}
+
+const failedChecks = (checks) => Object.keys(STORY_IMAGE_CHECKS).filter((name) => checks?.[name] === false);
+
+/** Short reason an editor can act on. */
+function rejectionReason({ checks = null, correction = '', unavailable = false } = {}) {
+  if (unavailable) return 'The picture could not be checked.';
+  const reasons = failedChecks(checks).map((name) => STORY_IMAGE_CHECKS[name]);
+  return (reasons.length ? reasons.join(' ') : String(correction || 'The picture did not pass the check.')).slice(0, 300);
+}
+
 function createVideoPipeline({
   cfg,
   store,
@@ -325,6 +367,7 @@ function createVideoPipeline({
   const generateValidated = deps.generateValidatedImageResult || generateValidatedImageResult;
   const validateImage = deps.validateGeneratedImage || null;
   const generateStillImage = deps.generateImage || null;
+  const downloadImage = deps.fetchBuffer || fetchBuffer;
   const resolveScenePlan = deps.resolveScenePlan || null;
   const alignAudio = deps.alignCaptions || alignCaptions;
   const retryDelayMs = deps.retryDelayMs ?? (deps.generateValidatedImageResult ? 0 : 4000);
@@ -360,28 +403,299 @@ function createVideoPipeline({
     return img.getBuffer('image/png');
   }
 
-  async function reviewStillBuffer(buffer, scene, shot) {
+  /** What the reviewer needs to judge one picture against its own part of the story. */
+  function reviewInputs(scene, shot, { headline = '', siblings = [], others = [], characters = [] } = {}) {
+    return {
+      question: reviewQuestion(shot, {
+        headline: headline || scene.label,
+        passage: scene.passage || scene.caption || '',
+        siblings: siblings.map((sibling) => sibling.subject || ''),
+        others: others.map((other) => other.subject || ''),
+        direction: shot.direction || '',
+        article: (scene.storySources || []).map((source) => source.article || '').join(' '),
+        characters,
+      }),
+      context: { reviewChecks: REVIEW_CHECKS, compareImages: [...siblings, ...others].map((picture) => picture.buffer) },
+    };
+  }
+
+  /**
+   * Apply the rules a reviewer applies unevenly, going by its own description:
+   * tiny marks and missing characters are never faults, characters from the story
+   * are never extra, and the same scene twice in one story is always a repeat. So are
+   * a shapeless product, a little-known ride building, and food ordering with no sign of it.
+   */
+  function settleReview(review, shot, { siblings = [], used = [], characters = [], headline = '', evidence = '' } = {}) {
+    if (!review?.checks) return review;
+    const checks = { ...review.checks };
+    const named = Object.values(STORY_IMAGE_CHECKS);
+    const listed = review.issues.filter((issue) => !named.includes(issue));
+    const aboutCharacters = (issue) => wantsCharacter(issue) || objectsToCharacter(issue, characters);
+    const about = `${shot.subject}. ${shot.story || ''}. ${headline}`;
+    const shapeless = FIGURE.test(about) && isShapeless(review.shows, evidence);
+    // The product still has to be there. Only which figure it shows is left open.
+    const thing = maskCharacters(shot.subject, charactersIn(shot.subject));
+    const present = overlap(thing, review.shows) >= 0.4 || (FIGURE.test(about) && FIGURE.test(review.shows));
+    const real = listed.filter((issue) => !isIncidentalMark(issue) && !(present && aboutCharacters(issue)));
+    if (present && listed.length && !real.length && listed.some(aboutCharacters)) {
+      for (const name of ['matches_story', 'matches_passage', 'shows_subject', 'true_to_article']) checks[name] = true;
+    }
+    const seen = charactersIn(`${review.shows} ${listed.join(' ')}`);
+    if (checks.no_added_character === false && seen.length && seen.every((name) => characters.includes(name))) checks.no_added_character = true;
+    const repeats = !shot.direction && (repeatsHeldPhone(review.shows, [...siblings, ...used]) || repeatsScene(review.shows, siblings));
+    const found = [
+      repeats && ['not_duplicate', 'Show a different object, place or moment from the story.'],
+      shapeless && ['finished_object', 'Show one finished carving with a clear shape anyone could name, such as an animal.'],
+      !shot.direction && showsUnknownBuilding(review.shows) && ['no_invented_original', 'Show an object or an interior from the story, not the outside of the building.'],
+      !shot.direction && review.shows && isAboutOrdering(about) && !showsOrder(review.shows)
+        && ['shows_service', 'Add plain paper food bags waiting on the counter, clearly visible.'],
+    ].filter((entry) => entry && checks[entry[0]] !== false);
+    for (const [name] of found) checks[name] = false;
+    const failed = failedChecks(checks);
+    const forgiven = real.length < listed.length || failedChecks(review.checks).some((name) => checks[name]);
+    if (!forgiven && !found.length) return review;
+    const fine = !failed.length && !real.length;
+    return {
+      ...review,
+      acceptable: fine,
+      relevanceAcceptable: fine,
+      issues: [...failed.map((name) => STORY_IMAGE_CHECKS[name]), ...real],
+      correction: fine ? '' : found.map(([, fix]) => fix)[0] || review.correction,
+      checks,
+    };
+  }
+
+  const evidenceOf = (scene, note = '') => [note, storyOf(scene), ...(scene.storySources || []).map((source) => `${source.title || ''} ${source.summary || ''} ${source.article || ''}`)].join(' ');
+
+  async function reviewStillBuffer(buffer, scene, shot, about = {}) {
     const { validateGeneratedImage, assertCompletedReview } = require('../imageValidation');
     const validate = validateImage || validateGeneratedImage;
+    const { question, context } = reviewInputs(scene, shot, about);
     try {
-      const review = assertCompletedReview(
+      const review = settleReview(assertCompletedReview(
         await validate(buffer, {
           title: scene.label,
           subject: shot.subject,
           location: shot.location,
           slug: scene.visualKey,
           reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
-          reviewQuestion: reviewQuestion(shot),
+          reviewQuestion: question,
+          ...context,
         })
-      );
+      ), shot, about);
       const ok = review?.acceptable === true && Array.isArray(review.issues) && review.issues.length === 0;
       return {
         ok,
+        checks: review.checks || null,
+        shows: String(review.shows || '').slice(0, 300),
         correction: String(review?.correction || review?.issues?.join('; ') || '').slice(0, 500),
       };
     } catch (err) {
       return { ok: false, unavailable: true, correction: `review_unavailable: ${err.message}` };
     }
+  }
+
+  /**
+   * Judge a story's own image with the checks every picture gets, plus a few of its own.
+   * `scenes` are the cards it could go on. Returns the one whose passage it fits best.
+   */
+  async function reviewStoryImage(buffer, scenes, { kind = 'ai', siblings = [], used = [], others = [] } = {}) {
+    const { validateGeneratedImage, assertCompletedReview } = require('../imageValidation');
+    const validate = validateImage || validateGeneratedImage;
+    const [scene] = scenes;
+    const sources = scene.storySources || [];
+    const topic = storyTopic({ story: storyOf(scene), sources, headline: scene.label });
+    const shot = { ...recheckShot({ shots: [], topic, headline: scene.label }, 0), location: 'a place the passages or the article name' };
+    const characters = storyCharacters(storyOf(scene), sources);
+    const passages = scenes.map((entry) => entry.passage || entry.caption || '');
+    const ask = async () => assertCompletedReview(await validate(buffer, {
+      title: scene.label,
+      subject: shot.subject,
+      slug: scene.visualKey,
+      reviewInstructions: STORY_IMAGE_INSTRUCTIONS,
+      reviewQuestion: storyImageQuestion(shot, {
+        kind,
+        passages,
+        headline: scene.label,
+        siblings: siblings.map((picture) => picture.subject || ''),
+        others: others.map((picture) => picture.subject || ''),
+        article: sources.map((source) => source.article || '').join(' '),
+        characters,
+      }),
+      reviewChecks: STORY_IMAGE_CHECKS,
+      passageCount: passages.length,
+      compareImages: [...siblings, ...others].map((picture) => picture.buffer),
+    }));
+    let raw;
+    try {
+      raw = await ask().catch(async () => { await wait(retryDelayMs); return ask(); });
+    } catch (err) {
+      return { ok: false, unavailable: true, correction: `review_unavailable: ${err.message}` };
+    }
+    const checks = { ...raw.checks };
+    if (raw.bestPassage === 0) checks.matches_passage = false;
+    if (mentionsGarbledText(`${raw.shows}. ${raw.issues.join('. ')}`)) checks.clean_lettering = false;
+    const rides = attractionsIn(raw.shows);
+    if (siblings.some((picture) => attractionsIn(`${picture.shows || ''}. ${picture.subject || ''}`).some((ride) => rides.includes(ride)))) checks.not_duplicate = false;
+    const review = settleReview({ ...raw, checks }, shot, { siblings, used, characters, headline: scene.label, evidence: evidenceOf(scene) });
+    const fit = (entry) => overlap(raw.shows, entry.passage || entry.caption || '');
+    const best = scenes[raw.bestPassage - 1] || [...scenes].sort((a, b) => fit(b) - fit(a))[0];
+    return {
+      ok: review.acceptable === true && !review.issues.length && !failedChecks(checks).length,
+      scene: best,
+      checks: review.checks,
+      shows: String(review.shows || '').slice(0, 300),
+      correction: String(review.correction || review.issues.join('; ') || '').slice(0, 500),
+    };
+  }
+
+  /**
+   * Put each story's own image on one of the cards about to be made, the one it fits best.
+   * It is offered once per board. After it was shown or turned down, a redo makes a new picture.
+   * `ids` are the cards being made. Everything else on the board is kept and compared with.
+   * Returns finished cards, and why an image was turned down for the cards that still need one.
+   */
+  async function placeStoryImages(episode, topicScenes, items, ids, { briefs = storedBriefs(items) } = {}) {
+    const placed = new Map();
+    const turnedDown = new Map();
+    const making = new Set(ids);
+    const idOf = (scene) => stillKey(scene.segmentSlug, scene.imageIndex);
+    const stories = new Map();
+    for (const scene of topicScenes) {
+      if (!making.has(idOf(scene)) || !storyImageKind(scene.storyImageUrl, { photos: cfg.youtubeStoryPhotos })) continue;
+      const story = `${briefKeyOf(scene)}|${imageIdentity(scene.storyImageUrl)}`;
+      stories.set(story, [...(stories.get(story) || []), scene]);
+    }
+    const shown = new Set(items.filter((item) => item.story_image?.used).map((item) => imageIdentity(item.story_image.url)));
+    for (const scenes of stories.values()) {
+      const [scene] = scenes;
+      const url = scene.storyImageUrl;
+      const identity = imageIdentity(url);
+      const before = items.filter((item) => scenes.some((entry) => idOf(entry) === item.id));
+      if (shown.has(identity) || before.some((item) => item.story_image && imageIdentity(item.story_image.url) === identity)) continue;
+      const about = { url, article_url: scene.sourceUrl || '', title: scene.sourceTitle || '' };
+      const refuse = (reason) => {
+        console.warn(`[podcasts] Story image not used for ${scene.label}: ${reason}`);
+        for (const entry of scenes) turnedDown.set(idOf(entry), { ...about, used: false, reason });
+      };
+      try {
+        const kind = storyImageKind(url, { photos: cfg.youtubeStoryPhotos });
+        const fitted = await fitStoryImage(await downloadImage(url));
+        if (!fitted.ok) { refuse(fitted.reason); continue; }
+        const decoded = await inspectStillBuffer(fitted.buffer);
+        if (!decoded.ok) { refuse('The story image is blank or could not be read.'); continue; }
+        const kept = await describeKept(items.filter((item) => !making.has(item.id)), scene);
+        const pictures = episodePictures(scene, [...kept, ...placed.values()]);
+        const siblings = await loadSiblings(pictures.siblings);
+        const others = await loadClosest({ subject: scene.label }, pictures.used);
+        const reviewed = await reviewStoryImage(fitted.buffer, scenes, { kind, siblings, used: pictures.used, others });
+        // No verdict is not a refusal, so the image can still be offered next time.
+        if (reviewed.unavailable) { console.warn(`[podcasts] Story image for ${scene.label} could not be checked: ${reviewed.correction}`); continue; }
+        if (!reviewed.ok) { refuse(rejectionReason(reviewed)); continue; }
+        const target = reviewed.scene;
+        const previous = items.find((item) => item.id === idOf(target)) || {};
+        const mark = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 10);
+        const storagePath = `youtube-visuals/v6/episodes/${safeSlug(episode.id)}/${safeSlug(target.segmentSlug)}-${Number(target.imageIndex) || 0}-story-${mark}.png`;
+        const publicUrl = await saveVisual(fitted.buffer, storagePath);
+        if (!publicUrl) throw new Error('The story image could not be saved');
+        const picture = { subject: reviewed.shows.split(/(?<=[.!?])\s/)[0].slice(0, 200) || scene.label, shows: reviewed.shows, sameStory: true };
+        const brief = await briefForScene(target, { aiText, episode, briefs, used: [picture, ...sameStoryPictures(pictures.siblings), ...pictures.used] });
+        shown.add(identity);
+        placed.set(idOf(target), stillItemFromScene(target, {
+          brief,
+          shot: { subject: picture.subject, location: '', lighting: '' },
+          prompt: 'The image already on this story. Nothing was generated.',
+          attempts: previous.visual_brief?.story_key === brief.story_key ? previous.generation_attempts : [],
+          status: 'ready',
+          public_url: publicUrl,
+          storagePath,
+          source: 'story_image',
+          story_image: { ...about, used: true },
+          review_version: REVIEW_VERSION,
+          review_shows: reviewed.shows,
+        }));
+      } catch (err) {
+        // The story image is a saving, never a reason for a card to fail.
+        console.warn(`[podcasts] Story image unavailable for ${scene.label}: ${err.message}`);
+      }
+    }
+    return { placed, turnedDown };
+  }
+
+  /** Story images for cards chosen to be redone. See placeStoryImages. */
+  async function placeStoryImagesForReview(episode, ids) {
+    const { plan } = await resolvePlanForEpisode(episode);
+    const topicScenes = plan.scenes.filter((scene) => scene.kind === 'topic');
+    return placeStoryImages(episode, topicScenes, episode.outline_json?.youtube_stills?.items || [], ids);
+  }
+
+  /**
+   * The other pictures already used for this story, with their bytes for comparison.
+   * A picture that is gone cannot be repeated. One that cannot be read right now stops
+   * the work before any image is paid for, because repeats could not be caught.
+   */
+  async function loadSiblings(items) {
+    const loaded = [];
+    for (const item of items) {
+      if (!['ready', 'approved'].includes(item?.status) || !(item.buffer || item.public_url)) continue;
+      const picture = describePicture(item);
+      if (item.buffer) { loaded.push({ ...picture, buffer: item.buffer }); continue; }
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          loaded.push({ ...picture, buffer: await downloadImage(item.public_url) });
+          break;
+        } catch (err) {
+          if (/\((404|410)\)/.test(err.message)) break;
+          if (attempt >= 3) throw new Error(`Could not open the other picture for this story to compare (${err.message})`);
+          await wait(retryDelayMs * attempt);
+        }
+      }
+    }
+    return loaded;
+  }
+
+  const described = new Map();
+  /**
+   * What kept pictures really show. A card from an older version names a subject its
+   * picture may not have, so the picture itself is described once. The card is not changed.
+   */
+  async function describeKept(items, scene) {
+    const out = [];
+    for (const item of items) {
+      const matters = item?.segment_slug === scene.segmentSlug || item?.status === 'approved';
+      if (!matters || item.review_shows || !['ready', 'approved'].includes(item?.status) || !item.public_url) { out.push(item); continue; }
+      if (!described.has(item.public_url)) {
+        try {
+          const validate = validateImage || require('../imageValidation').validateGeneratedImage;
+          const seen = await validate(item.buffer || await downloadImage(item.public_url), {
+            title: item.label || '',
+            reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
+            reviewQuestion: 'This picture is already used in the video and is not being judged. Fill in "shows" with what it really shows, main object first. Leave comparison empty, answer true to every check, and list no issues.',
+            reviewChecks: REVIEW_CHECKS,
+          });
+          described.set(item.public_url, String(seen?.shows || '').slice(0, 300));
+        } catch (err) {
+          console.warn(`[podcasts] Could not describe the kept picture ${item.id}, using its subject: ${err.message}`);
+        }
+      }
+      const shows = described.get(item.public_url) || '';
+      out.push(shows ? { ...item, review_shows: shows, seen_subject: shows.split(/(?<=[.!?])\s/)[0].slice(0, 200) } : item);
+    }
+    return out;
+  }
+
+  /** The closest pictures from other stories. One that cannot be opened is left out. */
+  async function loadClosest(shot, pictures) {
+    const loaded = [];
+    for (const picture of closestPictures(shot, pictures)) {
+      try {
+        picture.buffer = picture.buffer || await downloadImage(picture.public_url);
+        loaded.push(picture);
+      } catch (err) {
+        console.warn(`[podcasts] Could not open a picture from another story to compare: ${err.message}`);
+      }
+    }
+    return loaded;
   }
 
   async function finalizeGeneratedStill(buffer, source, shot) {
@@ -406,22 +720,28 @@ function createVideoPipeline({
   }
 
   /** Generate and review one shot exactly once. */
-  async function tryGenerateShot(scene, shot, { correction = '', size = STILL_SIZE } = {}) {
+  async function tryGenerateShot(scene, shot, { correction = '', size = STILL_SIZE, about = {} } = {}) {
     let captured = null;
+    let seen = null;
+    const { question, context } = reviewInputs(scene, shot, about);
+    const validate = validateImage || require('../imageValidation').validateGeneratedImage;
     const generateImage = generateStillImage || require('../openai').generateImage;
     const prompt = shotPrompt(shot, { correction });
     let result;
     try {
       result = await generateValidated(
         prompt,
-        { title: scene.label, slug: scene.visualKey, subject: shot.subject, location: shot.location },
+        { title: scene.label, slug: scene.visualKey, subject: shot.subject, location: shot.location, ...context },
         {
           styleRequirements: STILL_STYLE,
           reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
-          reviewQuestion: reviewQuestion(shot),
+          reviewQuestion: question,
           maxAttempts: 1,
           generate: (text) => generateImage(text, { quality: 'high', size }),
-          validate: validateImage || undefined,
+          validate: async (buffer, input) => {
+            seen = settleReview(await validate(buffer, input), shot, about);
+            return seen;
+          },
           store: async (buffer) => {
             captured = buffer;
             return `memory://candidate`;
@@ -442,13 +762,14 @@ function createVideoPipeline({
     if (result.status === 'review_failed' && captured) {
       // The image exists; only the review call failed. Review the same bytes again.
       await wait(retryDelayMs);
-      const again = await reviewStillBuffer(captured, scene, shot);
+      const again = await reviewStillBuffer(captured, scene, shot, about);
+      if (!again.unavailable) seen = again;
       if (again.ok) result = { ...result, status: 'accepted' };
       else if (!again.unavailable) result = { ...result, status: 'rejected', correction: again.correction };
     }
     if (result.status === 'accepted' && captured) {
       const finished = await finalizeGeneratedStill(captured, 'ai_specific_subject', shot);
-      return { ...finished, prompt, requestId };
+      return { ...finished, prompt, requestId, shows: seen?.shows || '' };
     }
     const classified = result.diagnostics || classifyImageApiFailure({
       message: result.error || result.correction || result.status,
@@ -467,6 +788,26 @@ function createVideoPipeline({
       diagnostics: classified,
       prompt,
       requestId,
+      checks: seen?.checks || null,
+      shows: seen?.shows || '',
+      image: captured,
+      unavailable: result.status === 'review_failed',
+    };
+  }
+
+  /** Save the nearest miss for an editor to look at. It never counts as ready. */
+  async function saveCandidate(candidate, storagePath) {
+    if (!candidate) return null;
+    const finished = await finalizeGeneratedStill(candidate.image, 'needs_check', candidate.shot);
+    if (finished.rejected) return null;
+    const candidatePath = storagePath.replace(/\.png$/, `-check-${Date.now().toString(36)}.png`);
+    return {
+      storagePath: candidatePath,
+      public_url: await saveVisual(finished.buffer, candidatePath),
+      shot: candidate.shot,
+      prompt: candidate.prompt,
+      reason: rejectionReason(candidate),
+      shows: candidate.shows,
     };
   }
 
@@ -512,8 +853,12 @@ function createVideoPipeline({
 
   /**
    * Build one original story still from its visual brief.
-   * A rejected shot gets one corrected retry. A blocked or twice-rejected shot
-   * is dropped and the next distinct subject from the same story is tried.
+   * A rejected shot gets one corrected retry, unless the subject itself was wrong.
+   * A blocked or twice-rejected shot is dropped and the next distinct subject from
+   * the same story is tried. The last attempt is a simple view of a plain object.
+   * What an editor typed is always tried first, once, even after an earlier block.
+   * `directionNote` says when the picture is not what was typed, and why.
+   * `siblings` are the loaded pictures of this story, `used` those of the other stories.
    */
   async function buildVerifiedTopicStill(scene, {
     episode,
@@ -523,7 +868,10 @@ function createVideoPipeline({
     storagePath: storagePathOverride = null,
     brief: givenBrief = null,
     skip = [],
-    blocked = [],
+    blocked: blockedBefore = [],
+    refusedCharacters = [],
+    siblings = [],
+    used = [],
   } = {}) {
     const storagePath =
       storagePathOverride
@@ -533,25 +881,59 @@ function createVideoPipeline({
     const sources = scene.storySources || [];
     const note = String(direction || '').trim();
     const index = Number(scene.shotIndex ?? scene.imageIndex) || 0;
-    const isBlocked = (shot) => blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase());
+    const passage = scene.passage || scene.caption || '';
+    const characters = [...new Set([...storyCharacters(story, sources), ...charactersIn(note)])];
+    const about = { headline: brief.headline || scene.label, siblings, used, characters, evidence: evidenceOf(scene, note) };
+    const taken = [...siblings.map((picture) => ({ ...picture, sameStory: true })), ...used];
+    const blocked = [...blockedBefore];
+    const attempts = [];
+    const refusedNames = new Set(refusedCharacters);
+    let refusedHere = false;
+    // Image services refuse most characters, so a card asks for one at most once.
+    let characterTried = false;
+    // After a refusal on this card, its last two attempts show no character, so the card still finishes.
+    const withoutCharacters = () => refusedHere && attempts.length >= MAX_STILL_ATTEMPTS - 2;
+    /** The same request again, or a refused character under its own name or in other words. */
+    const isBlocked = (shot) => {
+      if (blocked.some((subject) => sameSubject(subject, shot.subject, brief.topic))) return true;
+      if (characterTried && shotCharacters(shot).length) return true;
+      if (!refusedNames.size) return false;
+      const names = shotCharacters(shot, { places: true });
+      if (names.length) return withoutCharacters() || names.some((name) => refusedNames.has(name));
+      return hintsAtCharacter(`${shot.subject} ${shot.prompt} ${shot.facts || ''}`);
+    };
 
-    let queue = shotsForStill(brief, index, { skip }).filter((shot) => !isBlocked(shot));
+    let queue = shotsForStill(brief, index, { skip, used: taken, blocked }).filter((shot) => !isBlocked(shot));
+    let typed = null;
+    let directionFailed = '';
     if (note) {
-      const directed = await writeDirectedShots({ aiText, direction: note, brief, story, sources });
+      const directed = await writeDirectedShots({ aiText, direction: note, brief, story, sources, passage });
+      typed = directed[0] || null;
       queue = [...directed, ...queue.filter((shot) => !directed.some((d) => d.subject === shot.subject))];
     }
+    /** What the card says when the picture is not, or not fully, what the editor typed. */
+    const directionNote = (shown) => {
+      if (!note) return '';
+      const quoted = `“${note.length > 140 ? `${note.slice(0, 140).trim()}…` : note}”`;
+      if (!typed) return `Your direction ${quoted} was not used, because real people and characters from outside Disney are never shown.`;
+      if (!shown?.direction && directionFailed) return `${directionFailed.replace('%', () => quoted)} This picture shows something else from the story.`;
+      return typed.leftOut
+        ? `Real people are never shown, so the picture follows the rest of your direction ${quoted}.` : '';
+    };
 
     if (!force && queue[0]) {
       const existing = await findAsset(storagePath);
       if (existing?.public_url) {
         try {
-          const cached = await fetchBuffer(existing.public_url);
+          const cached = await downloadImage(existing.public_url);
           const decoded = await inspectStillBuffer(cached);
           if (decoded.ok) {
-            const reviewed = forReview ? await reviewStillBuffer(cached, scene, queue[0]) : { ok: true };
+            const reviewed = forReview
+              ? await reviewStillBuffer(cached, scene, queue[0], { ...about, others: await loadClosest(queue[0], used) })
+              : { ok: true };
             if (reviewed.ok) {
               console.log(`[podcasts] Reusing verified YouTube still ${storagePath}`);
-              return { ok: true, buffer: cached, storagePath, source: 'cached', brief, shot: queue[0], prompt: shotPrompt(queue[0]), attempts: [] };
+              return { ok: true, buffer: cached, storagePath, source: 'cached', brief, shot: queue[0], prompt: shotPrompt(queue[0]), attempts: [], shows: reviewed.shows || '' };
             }
             console.warn(`[podcasts] Cached still failed subject review for ${storagePath}: ${reviewed.correction}`);
           } else {
@@ -567,50 +949,109 @@ function createVideoPipeline({
       `[podcasts] Building original YouTube still ${storagePath} for ${scene.label}`
       + (note ? ` (admin direction: ${note.slice(0, 120)})` : '')
     );
-    const attempts = [];
     const tried = [];
     let askedForMore = false;
+    let carvingsAdded = false;
     let size = STILL_SIZE;
     let last = null;
     let shot = null;
     let correction = '';
     let repeats = 0;
+    let nearest = null;
+    let refused = 0;
+    const misread = new Set();
+    const usedShots = [];
+    const isRepeat = (s) => repeatLevel(s, taken) === 2;
+    /** The other card of this story already shows this, so the picture would always be turned down. */
+    const repeatsSibling = (s) => !s.direction && repeatLevel(s, siblings.map((picture) => ({ ...picture, sameStory: true }))) === 2;
+    const misses = (check) => attempts.filter((a) => a.failed_checks?.includes(check)).length;
+    /** Unnamed figures came out shapeless twice, or once with a single attempt left, or an unknown building was invented. */
+    const comesOutWrong = (s) => (FIGURE.test(s.subject) && !shotCharacters(s).length
+        && misses('finished_object') >= (attempts.length === MAX_STILL_ATTEMPTS - 1 ? 1 : 2))
+      || (isUnknownBuilding(s.subject) && misses('no_invented_original') > 0);
+    // Only wrong or refused pictures so far, so a simple view of a plain object can still save the card.
+    const lastChance = () => {
+      if (attempts.length !== MAX_STILL_ATTEMPTS - 1 || (note && !directionFailed)
+        || !attempts.every((a) => a.outcome === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE || isModerationKind(a.outcome))) return null;
+      const plain = [...usedShots.filter((s) => !misread.has(s.subject)), ...queue]
+        .find((s) => !s.direction && !isBlocked(s) && !isRepeat(s) && !comesOutWrong(s));
+      return plain ? safeShot(plain) : null;
+    };
+    const askForMore = async () => {
+      askedForMore = true;
+      const more = await writeAlternateShots({
+        aiText, brief, story, sources, passage, blocked, used: taken,
+        refusedNames: [...refusedNames], withoutCharacters: characterTried || withoutCharacters(),
+        at: planned ? index : null, tried: [...tried, ...blockedBefore, ...skip],
+      });
+      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !comesOutWrong(candidate) && !queue.some((q) => q.subject === candidate.subject)));
+      queue = arrange(queue);
+    };
+    const planned = queue.some((s) => Number.isInteger(s.passage));
+    const arrange = (shots) => arrangeShots(shots, { index: planned ? index : null, used: taken, blocked });
+    /** The best shot left is a repeat, a screen, refused in part, or belongs to another part of the story. */
+    const needsBetter = () => !queue.length || (!queue[0].direction && (shotCost(queue[0], { used: taken, blocked }) >= 1
+      || (planned && Number.isInteger(queue[0].passage) && queue[0].passage !== index)));
 
     while (attempts.length < MAX_STILL_ATTEMPTS) {
+      const plain = lastChance();
+      if (plain) { shot = plain; correction = ''; repeats = 1; }
       if (!shot) {
-        if (!queue.length && !askedForMore) {
-          askedForMore = true;
-          const more = await writeAlternateShots({ aiText, brief, story, sources, tried: [...tried, ...blocked, ...skip] });
-          queue.push(...more.filter((candidate) => !isBlocked(candidate)));
+        queue = queue.filter((candidate) => (candidate === typed && !attempts.length) || (!isBlocked(candidate) && !comesOutWrong(candidate)));
+        if (!carvingsAdded && (characterTried || !queue.length)) {
+          carvingsAdded = true;
+          const carvings = animalCarvings({ brief, sources }).filter((candidate) => !isBlocked(candidate) && !comesOutWrong(candidate) && !isRepeat(candidate));
+          queue = [...carvings, ...queue];
+        }
+        // Ask for new subjects when only repeats, screens or refused ones are left.
+        if (!askedForMore && (needsBetter() || refused >= 2)) {
+          await askForMore();
           if (!queue.length && !attempts.length) {
             queue.push(...shotsForStill(brief, index + 1).filter((candidate) => !isBlocked(candidate)));
           }
         }
+        if (askedForMore) queue = queue.filter((candidate) => !repeatsSibling(candidate));
+        // Refusals and rejections may use up every subject a story has. Where it happens can always be photographed.
+        if (!queue.length) queue.push(...settingShots({ brief, story, sources }).filter((s) => !isBlocked(s) && !tried.includes(s.subject) && !isRepeat(s)));
         shot = queue.shift() || null;
         if (!shot) break;
         tried.push(shot.subject);
+        usedShots.push(shot);
         correction = '';
         repeats = 0;
       }
-      const result = await tryGenerateShot(scene, shot, { correction, size });
+      const result = await tryGenerateShot(scene, shot, { correction, size, about: { ...about, others: await loadClosest(shot, used) } });
       attempts.push({
         subject: shot.subject,
         location: shot.location,
         lighting: shot.lighting,
         outcome: result.rejected ? result.errorKind || IMAGE_ERROR_KINDS.GENERATION_FAILED : 'accepted',
         detail: result.rejected ? String(result.correction || '').slice(0, 300) : '',
+        ...(failedChecks(result.checks).length ? { failed_checks: failedChecks(result.checks) } : {}),
+        ...(result.shows ? { shows: result.shows } : {}),
+        ...(shotCharacters(shot, { places: true }).length ? { characters: shotCharacters(shot, { places: true }) } : {}),
         request_id: result.requestId || null,
         at: new Date().toISOString(),
       });
+      if (shotCharacters(shot).length) characterTried = true;
       if (!result.rejected) {
         const accepted = await acceptGeneratedStill(scene, storagePath, result);
         if (accepted?.ok) {
           console.log(`[podcasts] Original story still generated for ${scene.label}: ${shot.subject}`);
-          return { ...accepted, brief, shot, prompt: result.prompt, attempts };
+          return { ...accepted, brief, shot, prompt: result.prompt, attempts, shows: result.shows, directionNote: directionNote(shot) };
         }
-        return { ...(accepted || failedStillResult(scene, storagePath, result, 'image_unavailable')), brief, shot, prompt: result.prompt, attempts };
+        return { ...(accepted || failedStillResult(scene, storagePath, result, 'image_unavailable')), brief, shot, prompt: result.prompt, attempts, directionNote: directionNote(shot) };
       }
       last = { ...result, shot };
+      if (shot.direction && !directionFailed.startsWith('OpenAI blocked')) {
+        directionFailed = isModerationKind(result.errorKind) ? 'OpenAI blocked your direction %. It was tried once and not reworded.'
+          : result.checks ? `The picture made for your direction % did not pass the check: ${rejectionReason(result)}`
+            : 'No picture could be made for your direction %.';
+      }
+      if (result.image && (result.unavailable || result.errorKind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE)) {
+        const missed = result.checks ? failedChecks(result.checks).length : Object.keys(REVIEW_CHECKS).length;
+        if (!nearest || missed <= nearest.missed) nearest = { ...result, shot, missed };
+      }
       const kind = result.errorKind;
       if (isFatalImageError(result.diagnostics)) break;
       if (size === STILL_SIZE && isUnsupportedSize(result.diagnostics)) {
@@ -621,12 +1062,34 @@ function createVideoPipeline({
         // Never resend a blocked subject. Move to a different subject from the story.
         console.warn(`[podcasts] Still subject blocked for ${scene.label}: ${shot.subject} (${kind})`);
         const dropped = shot.subject;
-        queue = queue.filter((candidate) => overlap(candidate.subject, dropped) < 0.75);
+        blocked.push(dropped);
+        refused += 1;
+        const names = shotCharacters(shot, { places: true });
+        if (names.length) {
+          refusedHere = true;
+          names.forEach((name) => refusedNames.add(name));
+        }
+        // Another view of a refused direction would be the same request in other words.
+        queue = arrange(queue.filter((candidate) => !isBlocked(candidate) && !(shot.direction && candidate.direction)));
         shot = null;
         continue;
       }
       if (kind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE) {
-        const fix = safeCorrection(result.correction, brief.avoid);
+        const fix = safeCorrection(result.correction, brief.avoid, shotCharacters(shot));
+        const missed = failedChecks(result.checks);
+        // The subject cannot be fixed by drawing it again when it tells the wrong story or repeats a picture.
+        if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))
+          || comesOutWrong(shot) || shotCharacters(shot).length) {
+          misread.add(shot.subject);
+          shot = null;
+          continue;
+        }
+        if (repeats === 0 && missed.includes('right_place') && safeShot(shot)) {
+          repeats += 1;
+          shot = { ...safeShot(shot), ...(shot.direction ? { direction: shot.direction } : {}) };
+          correction = fix;
+          continue;
+        }
         if (repeats === 0 && fix) {
           repeats += 1;
           correction = fix;
@@ -654,6 +1117,9 @@ function createVideoPipeline({
       shot: failure.shot || null,
       prompt: failure.prompt || '',
       attempts,
+      nearest,
+      reviewReason: nearest ? rejectionReason(nearest) : '',
+      directionNote: directionNote(nearest?.shot),
     };
   }
 
@@ -717,13 +1183,41 @@ function createVideoPipeline({
       generation_diagnostics: result.generation_diagnostics || result.diagnostics || null,
       support_needed: Boolean(result.support_needed),
       support_pack: result.support_pack || null,
+      review_version: Number(result.review_version) || 0,
+      review_note: result.review_note || '',
+      review_shows: result.review_shows || '',
+      story_image: result.story_image || null,
     };
   }
 
+  const describePicture = (item) => ({
+    subject: item.seen_subject || item.visual_shot?.subject || item.subject || item.label || '',
+    shows: item.review_shows || '',
+  });
+
+  /**
+   * Pictures already in the episode, built in this run or kept from before: the
+   * cards of this story, and what usable cards of the other stories show.
+   */
+  function episodePictures(scene, built, planned = []) {
+    const id = stillKey(scene.segmentSlug, scene.imageIndex);
+    const done = new Set(built.map((item) => item.id));
+    const all = [...built, ...planned.filter((item) => !done.has(item.id))].filter((item) => item.id !== id);
+    return {
+      siblings: all.filter((item) => item.segment_slug === scene.segmentSlug),
+      used: all.filter((item) => item.segment_slug !== scene.segmentSlug && ['ready', 'approved'].includes(item.status) && item.public_url)
+        .map((item) => ({ id: item.id, ...describePicture(item), public_url: item.public_url })),
+    };
+  }
+
+  const sameStoryPictures = (items) => items.filter((item) => ['ready', 'approved'].includes(item.status) && item.public_url)
+    .map((item) => ({ ...describePicture(item), sameStory: true }));
+
   async function listEpisodeSources(episode) {
-    return typeof store.listSources === 'function'
-      ? store.listSources(episode.id).catch(() => [])
+    const sources = typeof store.listSources === 'function'
+      ? await store.listSources(episode.id).catch(() => [])
       : [];
+    return withArticleText(supabase, sources);
   }
 
   function bumperSecondsFor(episode) {
@@ -791,12 +1285,28 @@ function createVideoPipeline({
         await onProgress({ items: [...items], failedCount, topicCount: topicScenes.length });
       }
     };
+    const keeps = (previous, scene) => {
+      // Failures from the earlier prompt design get one pass through the brief path.
+      const legacyFailure = previous?.status === 'failed' && !previous.visual_brief;
+      return !legacyFailure && shouldReuseExistingStill(previous, { force }) && stillMatchesPlan(previous, scene);
+    };
+    const staying = topicScenes.map((scene) => prior.get(stillKey(scene.segmentSlug, scene.imageIndex)))
+      .filter((item, i) => item?.public_url && keeps(item, topicScenes[i]));
+    const making = topicScenes.map((scene) => [stillKey(scene.segmentSlug, scene.imageIndex), scene])
+      .filter(([id, scene]) => !keeps(prior.get(id), scene) && !prior.get(id)?.rejection_note).map(([id]) => id);
+    const { placed, turnedDown } = await placeStoryImages(episode, topicScenes, [...prior.values()], making, { briefs });
+    staying.push(...placed.values());
+    for (const [id, record] of turnedDown) prior.set(id, { ...prior.get(id), story_image: record });
+    const buffers = new Map();
     for (const scene of topicScenes) {
       const id = stillKey(scene.segmentSlug, scene.imageIndex);
       const previous = prior.get(id);
-      // Failures from the earlier prompt design get one pass through the brief path.
-      const legacyFailure = previous?.status === 'failed' && !previous.visual_brief;
-      if (!legacyFailure && shouldReuseExistingStill(previous, { force }) && stillMatchesPlan(previous, scene)) {
+      if (placed.has(id)) {
+        items.push(placed.get(id));
+        await progress();
+        continue;
+      }
+      if (keeps(previous, scene)) {
         if (previous.status === 'failed') failedCount += 1;
         items.push({
           ...stillItemFromScene(scene, previous),
@@ -809,24 +1319,35 @@ function createVideoPipeline({
         });
         continue;
       }
-      const brief = await briefForScene(scene, { aiText, episode, briefs });
-      const siblings = items.filter((item) => item.visual_brief?.story_key === brief.story_key);
-      const skip = [
-        ...siblings.map((item) => item.visual_shot?.subject).filter(Boolean),
-        ...(previous?.visual_brief ? triedSubjects(previous) : []),
-      ];
-      const blocked = [...siblings, previous].filter(Boolean).flatMap(blockedSubjects);
-      const result = await buildVerifiedTopicStill(scene, {
-        episode,
-        force: force || Boolean(previous?.rejection_note) || isFallbackStillSource(previous?.source)
-          || previous?.status === 'failed',
-        forReview: true,
-        brief,
-        skip,
-        blocked,
-      });
-      const item = await boardItemFromResult(scene, result, previous);
-      if (item.status === 'failed') failedCount += 1;
+      let item;
+      try {
+        const { siblings: others, used } = episodePictures(scene, await describeKept(items, scene), await describeKept(staying, scene));
+        const brief = await briefForScene(scene, { aiText, episode, briefs, used: [...sameStoryPictures(others), ...used] });
+        const skip = [
+          ...others.map((other) => other.visual_shot?.subject).filter(Boolean),
+          ...(previous?.visual_brief ? triedSubjects(previous) : []),
+        ];
+        const blocked = [...others, previous].filter(Boolean).flatMap(blockedSubjects);
+        const result = await buildVerifiedTopicStill(scene, {
+          episode,
+          force: force || Boolean(previous?.rejection_note) || isFallbackStillSource(previous?.source)
+            || ['failed', 'rejected'].includes(previous?.status),
+          forReview: true,
+          brief,
+          skip,
+          blocked,
+          refusedCharacters: [...others, previous].filter(Boolean).flatMap(refusedCharactersOf),
+          siblings: await loadSiblings(others.map((other) => ({ ...other, buffer: buffers.get(other.id) }))),
+          used: used.map((picture) => ({ ...picture, buffer: buffers.get(picture.id) })),
+        });
+        if (result.ok) buffers.set(id, result.buffer);
+        item = await boardItemFromResult(scene, result, previous);
+      } catch (err) {
+        // One story must not stop the others or cost this card its picture.
+        console.error(`[podcasts] Still ${id} could not be built: ${err.message}`);
+        item = await boardItemFromResult(scene, { ok: false, reason: err.message, brief: previous?.visual_brief || null, shot: previous?.visual_shot || null }, previous);
+      }
+      if (item.status === 'failed' || item.status === 'rejected') failedCount += 1;
       items.push(item);
       await progress();
     }
@@ -841,6 +1362,7 @@ function createVideoPipeline({
       shot: result.shot,
       prompt: result.prompt,
       attempts: [...history, ...(result.attempts || [])].slice(-12),
+      story_image: previous?.story_image || null,
     };
     const rejectionNote = note ?? (previous?.rejection_note || '');
     if (!result.ok || !decoded.ok) {
@@ -848,12 +1370,41 @@ function createVideoPipeline({
         message: result.correction || decoded.reason || result.reason,
         kind: result.errorKind,
       }), previous || {});
+      const shown = previous?.public_url ? null : await saveCandidate(result.nearest, result.storagePath || '').catch((err) => {
+        console.warn(`[podcasts] Could not save the rejected picture for review: ${err.message}`);
+        return null;
+      });
+      if (previous?.public_url || shown) {
+        // Never swap a picture for an empty card. It stays visible but cannot count as ready.
+        // A redo that finds nothing better leaves a good card exactly as good as it was.
+        const stillGood = !shown && stillMatchesPlan(previous, scene)
+          && (previous.status === 'approved' || (previous.status === 'ready' && Number(previous.review_version || 0) >= REVIEW_VERSION));
+        const why = shown?.reason || result.reviewReason || result.correction || decoded.reason || result.reason || 'no new picture was made';
+        return stillItemFromScene(scene, {
+          ...visual,
+          shot: shown ? shown.shot : previous.visual_shot || null,
+          prompt: shown ? shown.prompt : previous.prompt || '',
+          status: stillGood ? previous.status : 'rejected',
+          review_version: shown ? 0 : previous.review_version,
+          public_url: shown?.public_url || previous.public_url,
+          storagePath: shown?.storagePath || previous.storage_path || null,
+          source: shown ? 'needs_check' : previous.source || null,
+          error: null,
+          rejection_note: rejectionNote,
+          review_note: [shown
+            ? `No attempt passed the check. Closest try: ${why}`
+            : `The new pictures did not pass, so the earlier one was kept. ${why}`, result.directionNote].filter(Boolean).join(' ').slice(0, 700),
+          review_shows: shown ? shown.shows || '' : previous.review_shows || '',
+          ...diagnostics,
+        });
+      }
       return stillItemFromScene(scene, {
         ...visual,
         status: 'failed',
         storagePath: result.storagePath,
         error: `${result.reason || decoded.reason}${result.correction ? `: ${result.correction}` : ''}`,
         rejection_note: rejectionNote,
+        review_note: result.directionNote || '',
         ...diagnostics,
       });
     }
@@ -876,7 +1427,42 @@ function createVideoPipeline({
       source: result.source,
       rejection_note: note ?? '',
       error: null,
+      review_version: REVIEW_VERSION,
+      review_note: result.directionNote || '',
+      review_shows: result.shows || '',
     });
+  }
+
+  /**
+   * Check a picture an older reviewer passed, without making a new one.
+   * Returns the fields to change. Throws when the check could not be completed.
+   */
+  async function recheckStillForReview(episode, stillId) {
+    const { plan } = await resolvePlanForEpisode(episode);
+    const topicScenes = plan.scenes.filter((entry) => entry.kind === 'topic');
+    const scene = topicScenes.find((entry) => stillKey(entry.segmentSlug, entry.imageIndex) === stillId);
+    if (!scene) throw new Error(`Still scene not found for ${stillId}`);
+    const items = reconcileStillsBoardItems(episode.outline_json?.youtube_stills?.items || [], topicScenes).items;
+    const item = items.find((entry) => entry.id === stillId);
+    if (!item?.public_url) throw new Error(`No picture to check for ${stillId}`);
+    const headline = item.visual_brief?.headline || scene.label;
+    const topic = item.visual_brief?.topic
+      || storyTopic({ story: storyOf(scene), sources: scene.storySources || [], headline });
+    const shot = recheckShot({ ...(item.visual_brief || { shots: [] }), topic, headline }, Number(scene.shotIndex ?? scene.imageIndex) || 0);
+    const pictures = episodePictures(scene, items);
+    const [buffer, siblings] = [await downloadImage(item.public_url), await loadSiblings(pictures.siblings)];
+    const others = await loadClosest(item.visual_shot || shot, pictures.used);
+    const characters = storyCharacters(storyOf(scene), scene.storySources || []);
+    const reviewed = item.source === 'story_image'
+      ? await reviewStoryImage(buffer, [scene], { kind: storyImageKind(item.story_image?.url, { photos: true }) || 'ai', siblings, used: pictures.used, others })
+      : await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters, evidence: evidenceOf(scene) });
+    if (reviewed.unavailable) throw new Error(reviewed.correction);
+    return {
+      status: reviewed.ok ? 'ready' : 'rejected',
+      review_version: REVIEW_VERSION,
+      review_note: reviewed.ok ? '' : rejectionReason(reviewed),
+      review_shows: reviewed.shows,
+    };
   }
 
   /**
@@ -889,14 +1475,12 @@ function createVideoPipeline({
       (entry) => entry.kind === 'topic' && stillKey(entry.segmentSlug, entry.imageIndex) === stillId
     );
     if (!scene) throw new Error(`Still scene not found for ${stillId}`);
-    const { isWeakGenericDirection } = require('./videoVisuals');
-    // Ignore sticky generic "Magic Kingdom Christmas" notes — use the story instead.
-    const note = isWeakGenericDirection(direction) ? '' : String(direction || '').trim();
+    const note = String(direction || '').trim();
     const boardItems = episode.outline_json?.youtube_stills?.items || [];
     const previous = boardItems.find((item) => item.id === stillId) || null;
     const briefs = storedBriefs(boardItems);
-    const brief = await briefForScene(scene, { aiText, episode, briefs });
-    const siblings = boardItems.filter((item) => item.id !== stillId && item.visual_brief?.story_key === brief.story_key);
+    const { siblings, used } = episodePictures(scene, await describeKept(boardItems.filter((item) => item.id !== stillId), scene));
+    const brief = await briefForScene(scene, { aiText, episode, briefs, used: [...sameStoryPictures(siblings), ...used] });
     // A blank regenerate moves on to a subject this card has not shown yet.
     const skip = [
       ...triedSubjects(previous),
@@ -917,6 +1501,9 @@ function createVideoPipeline({
       brief,
       skip,
       blocked,
+      refusedCharacters: [previous, ...siblings].filter(Boolean).flatMap(refusedCharactersOf),
+      siblings: await loadSiblings(siblings),
+      used,
     });
     return boardItemFromResult(scene, result, previous, note);
   }
@@ -1036,7 +1623,7 @@ function createVideoPipeline({
         imagesPerTopic: cfg.youtubeImagesPerTopic,
       });
       const boardItems = approvedStillsBoard?.items || episode.outline_json?.youtube_stills?.items || [];
-      const briefs = storedBriefs(boardItems);
+      const briefs = storedBriefs(reconcileStillsBoardItems(boardItems, stillPlan.stills).items, { anyVersion: true });
       const bumperSeconds = bumperSecondsFor(episode);
       const [topicMeta, alignment] = await Promise.all([
         planTopicVisuals({ episode, aiText, sources: sourcesForPlan, stillPlan, briefs }),
@@ -1392,6 +1979,8 @@ function createVideoPipeline({
     buildVerifiedTopicStill,
     prepareStillsBoard,
     regenerateStillForReview,
+    recheckStillForReview,
+    placeStoryImagesForReview,
     buildScenePlanForEpisode,
     updatePublishedDescription,
   };

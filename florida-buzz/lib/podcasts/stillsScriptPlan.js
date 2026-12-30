@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const { parseMarkedSegments, plainSpeech } = require('./videoPlan');
 const { splitSpeech, wordsOf, endsSentence } = require('./speechSplit');
+const { articleTextOf } = require('./stillArticles');
 
 function clipHeadline(value, maxWords = 6) {
   const words = String(value || '')
@@ -61,7 +62,10 @@ const WEAK_MATCH_WORDS = new Set([
   'walking', 'drinks', 'drink', 'attraction', 'attractions', 'quality',
   'repainted', 'repaint', 'tropical', 'americas', 'shape', 'technical',
   'ordinary', 'maintenance', 'price', 'prices',
+  'confirmed', 'versus', 'brought', 'arrive', 'arrives', 'returns', 'return',
+  'debut', 'report', 'reports', 'reported', 'require', 'requires', 'major',
 ]);
+const isNumber = (word) => /^\d+$/.test(word);
 
 function normalizeMatchText(value) {
   return String(value || '')
@@ -81,6 +85,7 @@ function contentTokens(value) {
 function subjectTokens(title) {
   return contentTokens(title).filter(
     (token) => token.length >= 4
+      && !isNumber(token)
       && !GENERIC_SUBJECT_WORDS.has(token)
       && !LOCATION_TOKENS.has(token)
       && !WEAK_MATCH_WORDS.has(token)
@@ -93,6 +98,7 @@ function titleBigrams(title) {
   for (let i = 0; i < words.length - 1; i += 1) {
     const left = words[i];
     const right = words[i + 1];
+    if (isNumber(left) || isNumber(right)) continue;
     const leftSubject = left.length >= 4 && !GENERIC_SUBJECT_WORDS.has(left) && !LOCATION_TOKENS.has(left) && !WEAK_MATCH_WORDS.has(left);
     const rightSubject = right.length >= 4 && !GENERIC_SUBJECT_WORDS.has(right) && !LOCATION_TOKENS.has(right) && !WEAK_MATCH_WORDS.has(right);
     if (!leftSubject && !rightSubject) continue;
@@ -245,7 +251,7 @@ const RANK_STOP = new Set((
 
 function rankWords(value) {
   return normalizeMatchText(value).split(' ')
-    .filter((w) => w.length > 2 && !RANK_STOP.has(w))
+    .filter((w) => w.length > 2 && !isNumber(w) && !RANK_STOP.has(w))
     .map((w) => w.replace(/([^s])s$/, '$1'));
 }
 
@@ -254,6 +260,8 @@ function phrasesOf(value) {
   const out = [];
   for (let i = 0; i < words.length - 1; i += 1) {
     const [l, r] = [words[i], words[i + 1]];
+    // A year or price in common does not mean two texts are about the same thing.
+    if (isNumber(l) || isNumber(r)) continue;
     if (l.length < 3 || r.length < 3 || RANK_STOP.has(l) && RANK_STOP.has(r)) continue;
     if (/^(the|and|for|with|from|that|this|into|are|was|has|its|you|can)$/.test(l) || /^(the|and|for|with|from|that|this|into|are|was|has|its|you|can)$/.test(r)) continue;
     if (LOCATION_TOKENS.has(l) && LOCATION_TOKENS.has(r)) continue;
@@ -307,9 +315,29 @@ function sourceAnchor(text, source) {
   return summaryHits.length ? Math.min(...summaryHits) : -1;
 }
 
+const PLACE_TOKENS = new Set([...LOCATION_TOKENS, 'springs', 'orlando']);
+
+/** True when a phrase is more than a park name or filler words. */
+function namesSomething(phrase) {
+  return phrase.split(' ').some((w) => !PLACE_TOKENS.has(w) && !RANK_STOP.has(w));
+}
+
+/** Title words that set an article apart from another one, and how many the host says. */
+function namesOwnStory(text, source, leadWords) {
+  const hay = normalizeMatchText(text);
+  const padded = ` ${hay} `;
+  const own = [...new Set(subjectTokens(source.title))]
+    .filter((t) => !PLACE_TOKENS.has(t) && !leadWords.has(t.replace(/([^s])s$/, '$1')));
+  const spoken = own.filter((t) => firstIndexOf(hay, t) >= 0);
+  if (!spoken.length) return [];
+  const enough = spoken.length >= Math.min(2, own.length) || spoken.some((t) => countOf(padded, t) >= 2);
+  return enough || phrasesOf(source.title).some((p) => countOf(padded, p) > 0) ? spoken : [];
+}
+
 /**
  * Pick the sources a segment is actually about. The strongest article leads.
- * A second source is kept only when it is a distinct story discussed in its own part.
+ * Another source is kept only when it is a distinct story discussed in its own part.
+ * `distinct` holds every separate story in the segment, for labelling each still.
  */
 function subjectsForSegment(segment, sources, taken = new Set(), owner = null) {
   const text = plainSpeech(segment.text);
@@ -320,14 +348,16 @@ function subjectsForSegment(segment, sources, taken = new Set(), owner = null) {
   for (const source of included) {
     const found = sourceDiscussedIn(text, source, included);
     const row = found.discussed ? found : null;
-    const phraseHits = phrasesOf(source.title).filter((p) => countOf(hay, p) > 0).length;
-    if (!row && phraseHits < 2) continue;
+    const said = phrasesOf(source.title).map((p) => ({ phrase: p, times: countOf(hay, p) })).filter((p) => p.times > 0);
+    // Names built from everyday words, such as "After Hours", count when the host keeps saying them.
+    const named = said.some((p) => p.times >= 2 && namesSomething(p.phrase));
+    if (!row && said.length < 2 && !named) continue;
     const anchor = sourceAnchor(text, source);
     const index = anchor >= 0 ? anchor : row?.index ?? -1;
     if (index < 0) continue;
     matched.push({ source, index, score: sourceScore(text, source, included), wordIndex: wordIndexAt(text, index) });
   }
-  if (!matched.length) return [{ source: null, title: '', wordIndex: 0 }];
+  if (!matched.length) return { subjects: [{ source: null, title: '', wordIndex: 0 }], distinct: [] };
 
   const primaryPool = matched.filter((row) => !isSecondarySource(row.source));
   const pool = (primaryPool.length ? primaryPool : matched)
@@ -340,11 +370,9 @@ function subjectsForSegment(segment, sources, taken = new Set(), owner = null) {
   const chosen = [lead];
   const leadWords = new Set(rankWords(`${lead.source.title} ${lead.source.summary || ''}`));
   for (const row of pool.slice(1)) {
-    if (chosen.length >= 2) break;
     if (isSecondarySource(row.source) || taken.has(row.source.title) || row.elsewhere) continue;
     if (row.score < lead.score * 0.45) continue;
-    const own = [...new Set(subjectTokens(row.source.title))].filter((t) => !leadWords.has(t.replace(/([^s])s$/, '$1')));
-    const ownHits = own.filter((t) => firstIndexOf(normalizeMatchText(text), t) >= 0);
+    const ownHits = namesOwnStory(text, row.source, leadWords);
     if (!ownHits.length) continue;
     const first = Math.min(...ownHits.map((t) => wordIndexAt(text, firstIndexOf(normalizeMatchText(text), t))));
     const start = sentenceStartBefore(words, first);
@@ -359,8 +387,32 @@ function subjectsForSegment(segment, sources, taken = new Set(), owner = null) {
     if (sourceScore(theirs, lead.source, included) < sourceScore(theirs, row.source, included)) continue;
     chosen.push({ ...row, wordIndex: start });
   }
-  chosen.sort((a, b) => a.wordIndex - b.wordIndex);
-  return chosen.map((row) => ({ source: row.source, title: row.source.title, wordIndex: row.wordIndex }));
+  const inOrder = (rows) => rows.slice().sort((a, b) => a.wordIndex - b.wordIndex)
+    .map((row) => ({ source: row.source, title: row.source.title, wordIndex: row.wordIndex }));
+  return { subjects: inOrder(chosen.slice(0, 2)), distinct: inOrder(chosen) };
+}
+
+/**
+ * The story one still's passage spends the most words on. A segment can hold more
+ * stories than stills, so the segment's strongest article may belong to another still.
+ */
+function subjectOfPassage(passage, distinct, sources) {
+  const spent = new Map(distinct.map((row) => [row, 0]));
+  let current = null;
+  let waiting = 0;
+  for (const sentence of String(passage).split(/(?<=[.!?][”’"')]*)\s+/)) {
+    const length = wordsOf(sentence).length;
+    let best = null;
+    let bestScore = 0;
+    for (const row of distinct) {
+      if (!namesOwnStory(sentence, row.source, new Set()).length && !phrasesOf(row.source.summary || '').some((p) => countOf(` ${normalizeMatchText(sentence)} `, p) > 0)) continue;
+      const score = sourceScore(sentence, row.source, sources);
+      if (score > bestScore) { best = row; bestScore = score; }
+    }
+    current = best || current;
+    if (current) { spent.set(current, spent.get(current) + length + waiting); waiting = 0; } else waiting += length;
+  }
+  return [...spent.entries()].reduce((top, entry) => (entry[1] > (top ? top[1] : 0) ? entry : top), null)?.[0] || null;
 }
 
 /** The segment where each source fits best, so one article does not label two stories. */
@@ -393,7 +445,7 @@ function planStillsFromScript({
   sources = [],
   imagesPerTopic = 2,
 } = {}) {
-  const { fallbackHeadline, fallbackShots, shotPrompt } = require('./stillBriefs');
+  const { fallbackHeadline, fallbackShots, shotPrompt, shotsForStill } = require('./stillBriefs');
   const segments = parseMarkedSegments(scriptText);
   const includedSources = (sources || []).filter((source) => source && source.title && source.included !== false);
   const perTopic = Math.max(1, Math.min(3, Number(imagesPerTopic) || 2));
@@ -406,13 +458,21 @@ function planStillsFromScript({
     if (STRUCTURAL_SLUG_RE.test(segment.slug) || segment.slug === 'open') continue;
     const speech = plainSpeech(segment.text);
     if (!speech) continue;
-    const subjects = subjectsForSegment(segment, includedSources, plannedSources, owner).slice(0, perTopic);
-    subjects.forEach((subject) => subject.source && plannedSources.add(subject.title));
-
-    const preferred = subjects.length > 1 && subjects.length === perTopic
-      ? subjects.slice(1).map((subject) => subject.wordIndex)
+    const found = subjectsForSegment(segment, includedSources, plannedSources, owner);
+    const lead = found.subjects.slice(0, perTopic);
+    const preferred = lead.length > 1 && lead.length === perTopic
+      ? lead.slice(1).map((subject) => subject.wordIndex)
       : [];
     const portions = splitSpeech(speech, perTopic, preferred).filter(Boolean);
+    const spread = (i) => lead[Math.min(lead.length - 1, Math.floor((i * lead.length) / portions.length))];
+    // Each still is named after the story its own passage covers.
+    const subjects = [];
+    const subjectIndexes = portions.map((passage, i) => {
+      const subject = (found.distinct.length > 1 && subjectOfPassage(passage, found.distinct, includedSources)) || spread(i);
+      const known = subjects.findIndex((row) => row.title === subject.title);
+      return known >= 0 ? known : subjects.push(subject) - 1;
+    });
+    subjects.forEach((subject) => subject.source && plannedSources.add(subject.title));
     const storyKey = storyKeyFor(speech);
     const topicSources = subjects.filter((subject) => subject.source).map((subject) => ({
       title: subject.source.title,
@@ -421,19 +481,29 @@ function planStillsFromScript({
     const headline = fallbackHeadline({ story: speech, sources: topicSources });
     const topicPrompts = [];
     const shotCache = new Map();
-    const subjectAt = (i) => Math.min(subjects.length - 1, Math.floor((i * subjects.length) / portions.length));
+    const subjectAt = (i) => subjectIndexes[i];
     portions.forEach((passage, imageIndex) => {
       const subjectIndex = subjectAt(imageIndex);
       const subject = subjects[subjectIndex];
       const subjectSources = subject.source
-        ? [{ title: subject.source.title, summary: String(subject.source.summary || '').slice(0, 500) }]
+        ? [{
+          title: subject.source.title,
+          summary: String(subject.source.summary || '').slice(0, 500),
+          ...(articleTextOf(subject.source) ? { article: articleTextOf(subject.source) } : {}),
+        }]
         : [];
       const story = subjects.length > 1 ? portions.filter((_, i) => subjectAt(i) === subjectIndex).join(' ') : speech;
       const label = subjects.length > 1 ? fallbackHeadline({ story, sources: subjectSources }) : headline;
-      if (!shotCache.has(story)) shotCache.set(story, fallbackShots({ story, sources: subjectSources, headline: label }));
-      const shots = shotCache.get(story);
+      if (!shotCache.has(story)) {
+        shotCache.set(story, fallbackShots({
+          story,
+          sources: subjectSources,
+          headline: label,
+          passages: portions.filter((_, i) => subjectAt(i) === subjectIndex),
+        }));
+      }
       const shotIndex = subjects.length > 1 ? portions.slice(0, imageIndex).filter((_, i) => subjectAt(i) === subjectIndex).length : imageIndex;
-      const shot = shots[shotIndex % shots.length];
+      const shot = shotsForStill({ shots: shotCache.get(story) }, shotIndex)[0];
       const prompt = shotPrompt(shot);
       topicPrompts.push(prompt);
       stills.push({
@@ -444,11 +514,13 @@ function planStillsFromScript({
         planLabel: label,
         sourceTitle: subject.title || '',
         sourceUrl: subject.source?.url || '',
+        storyImageUrl: subject.source?.image_url || '',
         passage,
         story,
         storyKey,
         briefKey: subjects.length > 1 ? `${storyKey}:${subjectIndex}` : storyKey,
         shotIndex,
+        briefPassages: portions.filter((_, i) => subjectAt(i) === subjectIndex),
         storySources: subjectSources,
         prompt,
         category: 'disney-world-news',
@@ -540,8 +612,12 @@ function reconcileStillsBoardItems(existingItems, plannedStills) {
     if (match) {
       used.add(candidates[0].index);
       const briefKey = scene.briefKey || scene.storyKey;
-      const brief = match.visual_brief && (!briefKey || match.visual_brief.story_key === briefKey)
-        ? match.visual_brief
+      // A brief written for another article would keep that article's title on this still.
+      const briefedFrom = match.source_title || match.visual_brief?.source_title;
+      const renamed = Boolean(briefedFrom && scene.sourceTitle && normalizeSubject(briefedFrom) !== normalizeSubject(scene.sourceTitle));
+      const storyPart = (key) => String(key || '').split(':')[0];
+      const brief = match.visual_brief && !renamed && (!briefKey || storyPart(match.visual_brief.story_key) === storyPart(briefKey))
+        ? { ...match.visual_brief, story_key: briefKey || match.visual_brief.story_key }
         : null;
       kept.push({
         ...match,

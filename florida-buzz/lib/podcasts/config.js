@@ -93,6 +93,8 @@ function config(env = process.env) {
       ? String(env.PODCASTS_YOUTUBE_PRIVACY).toLowerCase()
       : 'private',
     youtubeImagesPerTopic: Math.max(1, Math.min(3, Number(env.PODCASTS_YOUTUBE_IMAGES_PER_TOPIC || 2))),
+    // Photos copied from source sites have no recorded permission, so they stay off.
+    youtubeStoryPhotos: String(env.PODCASTS_STILLS_STORY_PHOTOS || 'false').toLowerCase() === 'true',
     youtubeIntroSeconds: Math.max(0, Number(env.PODCASTS_YOUTUBE_INTRO_SECONDS || 8.3)),
     youtubeClientId: env.YOUTUBE_CLIENT_ID || null,
     youtubeClientSecret: env.YOUTUBE_CLIENT_SECRET || null,

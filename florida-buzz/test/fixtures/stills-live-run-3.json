@@ -1,0 +1,583 @@
+{
+ "note": "The brief writer's answers and the reviewer's own words from the third real run.",
+ "briefs": {
+  "story-1": {
+   "headline": "Disney After Hours 2027 Choices",
+   "description": "Late nights at two parks",
+   "topic": "Disney After Hours events",
+   "avoid": [],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "EPCOT for Cosmic Rewind",
+     "subject": "Guardians of the Galaxy: Cosmic Rewind attraction entrance beneath the silver geometric pavilion",
+     "location": "EPCOT",
+     "lighting": "night",
+     "prompt": "Photorealistic wide nighttime photograph of the Guardians of the Galaxy: Cosmic Rewind entrance and its large silver geometric pavilion, with a quiet open plaza and subtle event atmosphere. No readable signs, logos, crowds, or characters.",
+     "place": "The attraction sits in World Discovery beneath a large silver angular pavilion beside an open concrete plaza",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "Main Street has a different feel",
+     "subject": "Cinderella Castle viewed along Main Street, U.S.A. with illuminated storefronts",
+     "location": "Magic Kingdom",
+     "lighting": "night",
+     "prompt": "Photorealistic nighttime photograph looking down Main Street, U.S.A. toward the fully visible Cinderella Castle, with warmly lit storefront facades and a sparse late-night walkway. No readable signs, logos, or crowds.",
+     "place": "Main Street, U.S.A. is a turn-of-the-century American commercial street leading directly to Cinderella Castle",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "having the included snacks and bottled beverages",
+     "subject": "paper cups of frozen treats and clear bottled beverages on an EPCOT outdoor café table",
+     "location": "EPCOT",
+     "lighting": "night",
+     "prompt": "Photorealistic nighttime photograph of a complete outdoor café table set with plain paper cups holding frozen treats and several clear bottled beverages, with softly lit EPCOT pathways behind it. No labels, logos, readable text, or people.",
+     "place": "EPCOT has broad paved walkways, landscaped seating areas, and modern illuminated park architecture",
+     "facts": "select snacks and bottled beverages"
+    },
+    {
+     "passage": 1,
+     "moment": "More time in Magic Kingdom, higher cost",
+     "subject": "empty Magic Kingdom attraction queue entrance with closed queue gates after regular hours",
+     "location": "Magic Kingdom",
+     "lighting": "night",
+     "prompt": "Photorealistic late-night photograph of a recognizable Magic Kingdom attraction queue entrance with empty switchback rails, illuminated themed fixtures, and closed queue gates suggesting a limited-capacity event. No readable signs, logos, or guests.",
+     "place": "Magic Kingdom uses themed outdoor queues with decorative railings, lanterns, and paved paths",
+     "facts": "need separate park admission, so the included early-entry window is the time available for dinner, photos or an attraction while regular daytime guests are still in the park"
+    },
+    {
+     "passage": 1,
+     "moment": "Cosmic Rewind is just wildly replayable",
+     "subject": "Guardians of the Galaxy: Cosmic Rewind circular ride building and illuminated forecourt",
+     "location": "EPCOT",
+     "lighting": "night",
+     "prompt": "Photorealistic wide evening photograph of the full circular Guardians of the Galaxy: Cosmic Rewind ride building and its modern illuminated forecourt, captured from a distinct plaza view. No readable signs, logos, characters, or crowds.",
+     "place": "The attraction occupies a large modern pavilion in EPCOT's World Discovery neighborhood",
+     "facts": ""
+    },
+    {
+     "passage": 1,
+     "moment": "a chance to experience the park in a different mode",
+     "subject": "Spaceship Earth glowing above a nearly empty EPCOT promenade",
+     "location": "EPCOT",
+     "lighting": "night",
+     "prompt": "Photorealistic nighttime photograph of the complete Spaceship Earth geodesic sphere glowing above a broad, nearly empty EPCOT promenade, with a few distant park lights. No readable signs, logos, or crowds.",
+     "place": "Spaceship Earth is a giant silver geodesic sphere at the entrance area of EPCOT",
+     "facts": ""
+    }
+   ]
+  },
+  "story-2": {
+   "headline": "Resort Mobile Orders Require Proximity",
+   "description": "Rule affects hotel dining",
+   "topic": "resort hotel mobile ordering",
+   "avoid": [],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "Mobile orders now require guests to be near the restaurant",
+     "subject": "resort quick-service restaurant pickup counter with prepared food bags",
+     "location": "Disney’s Port Orleans Resort — French Quarter",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior photograph of the quick-service pickup counter at The Beignet Café, with several ordinary paper food bags waiting behind the counter and a clearly visible service area. No guests, screens, readable signs, or logos.",
+     "place": "The Beignet Café is a compact quick-service dining spot at Disney’s Port Orleans Resort — French Quarter",
+     "facts": "added Mobile Order access"
+    },
+    {
+     "passage": 0,
+     "moment": "Food gets made, people aren’t there yet",
+     "subject": "covered quick-service meal trays waiting on a restaurant counter",
+     "location": "Disney’s Grand Floridian Resort & Spa",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide photograph of several complete covered meal trays waiting on a clean quick-service restaurant counter, conveying orders ready for collection. No people, phones, readable text, or branding.",
+     "place": "Disney’s Grand Floridian Resort & Spa has a bright Victorian-inspired hotel interior",
+     "facts": "designated pickup window"
+    },
+    {
+     "passage": 1,
+     "moment": "The Disney app is now this enormous bundle of tickets, dining, maps, hotel details, transportation information, reservations, mobile ordering",
+     "subject": "resort hotel quick-service dining counter with a designated food collection window",
+     "location": "Disney’s Polynesian Village Resort",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior photograph centered on a complete quick-service food collection window at the resort, with a service counter, menu boards too distant to read, and a few plain prepared meals. No guests, phones, legible words, or logos.",
+     "place": "Disney’s Polynesian Village Resort has a tropical South Pacific-inspired hotel setting",
+     "facts": "select a pickup time and pay in the app"
+    },
+    {
+     "passage": 1,
+     "moment": "this is a resort hotel mobile order change",
+     "subject": "closed resort quick-service restaurant entrance with a food pickup window",
+     "location": "Disney’s Wilderness Lodge",
+     "lighting": "evening",
+     "prompt": "Photorealistic evening photograph of a closed quick-service restaurant entrance at the resort, with shut doors, lights dimmed inside, and a visible food pickup window nearby. Include one blank paper notice on the door, with no readable text or logos.",
+     "place": "Disney’s Wilderness Lodge has a rustic Pacific Northwest lodge-style interior and exterior",
+     "facts": "applies across Disney World hotels"
+    }
+   ]
+  },
+  "story-3": {
+   "headline": "Redwood Character Carvings Arrive at Disney Springs",
+   "description": "Painted and natural finishes",
+   "topic": "salvaged redwood sculptures",
+   "avoid": [
+    "Ron Daniels",
+    "John Daniels"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "salvaged redwood sculptures of Disney and Star Wars characters",
+     "subject": "painted Mickey Mouse redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic retail-gallery photograph of a whole painted Mickey Mouse sculpture carved from a substantial redwood trunk, displayed on a clean pedestal among fine-art displays. Show its carved form and painted colors, with the store interior softly visible behind it.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "a painted Mickey Mouse sculpture"
+    },
+    {
+     "passage": 0,
+     "moment": "natural-finish carvings where more of the wood grain stays visible",
+     "subject": "natural-finish Minnie Mouse redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full-product photograph of a whole natural-finish Minnie Mouse sculpture carved from salvaged redwood on a freestanding gallery pedestal. The unpainted sculpture has clearly visible natural wood grain and warm varied tones, surrounded by restrained art-gallery fixtures.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "natural-finish Minnie Mouse"
+    },
+    {
+     "passage": 0,
+     "moment": "The Art of Disney more than anywhere else",
+     "subject": "salvaged redwood sculpture collection on separate gallery pedestals",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior view of The Art of Disney showing several distinct whole salvaged-redwood sculptures on individual white gallery pedestals, mixing painted and unpainted finishes. Make the fine-art retail setting and carefully spaced display the focus, without readable signs or shoppers.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "a mix of painted works and carvings"
+    },
+    {
+     "passage": 1,
+     "moment": "The grain is visible",
+     "subject": "unpainted standing Pinocchio redwood carving on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full-height gallery photograph of a whole unpainted standing Pinocchio carving made from redwood, displayed alone on a low pedestal. Preserve the warm natural color, irregular grain, and hand-carved contours across the complete sculpture.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "An unpainted standing Pinocchio carving"
+    },
+    {
+     "passage": 1,
+     "moment": "there are the painted versions",
+     "subject": "painted Darth Vader helmet-style redwood bust on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic product photograph of a whole painted Darth Vader helmet-style bust carved from redwood and displayed as fine art on a dark gallery pedestal. The painted details remain recognizable while the sculpture retains its carved wooden silhouette.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "a painted Darth Vader"
+    },
+    {
+     "passage": 1,
+     "moment": "salvaged material being used for this",
+     "subject": "natural-finish Mandalorian helmet redwood bust on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full-object gallery photograph of a natural-finish Mandalorian helmet-style bust carved from salvaged redwood, set on a solitary pedestal. Show the entire helmet form, visible redwood grain, and darker stain around the visor without any readable labels.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases",
+     "facts": "and a natural-finish Mandalorian helmet"
+    }
+   ]
+  },
+  "story-4": {
+   "headline": "Simu Liu Joins EPCOT Candlelight Processional",
+   "description": "Holiday tradition continues",
+   "topic": "Candlelight Processional performance",
+   "avoid": [
+    "Simu Liu"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "with the orchestra, choir, narrator",
+     "subject": "Candlelight Processional orchestra and holiday choir performing on the America Gardens Theatre stage",
+     "location": "America Gardens Theatre, EPCOT",
+     "lighting": "evening",
+     "prompt": "A wide photorealistic view of the Candlelight Processional at America Gardens Theatre, with a full seated orchestra, a large choir in formal robes, and an unoccupied narrator lectern at center stage. Warm holiday stage lighting, a respectful audience seen only from behind, no readable signs or logos.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "the Christmas story",
+     "subject": "Candlelight Processional narrator lectern beside an orchestra and choir",
+     "location": "America Gardens Theatre, EPCOT",
+     "lighting": "night",
+     "prompt": "A photorealistic full-stage view of an elegant wood narrator lectern illuminated at the front of the America Gardens Theatre, with an orchestra and robed choir arranged behind it for the Christmas presentation. Keep the lectern unoccupied and do not show readable text.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "Candlelight still arrives for the holiday season",
+     "subject": "Candlelight Processional holiday choir in formal robes on an outdoor stage",
+     "location": "America Gardens Theatre, EPCOT",
+     "lighting": "evening",
+     "prompt": "A medium-wide photorealistic photograph of the Candlelight Processional choir standing in several rows on the America Gardens Theatre stage, framed by subtle holiday greenery and warm concert lights. The orchestra is visible below the choir, with no narrator present.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    },
+    {
+     "passage": 1,
+     "moment": "guest greeting after his final performance",
+     "subject": "Candlelight Processional stage exit with a small group of guests waiting behind a rope",
+     "location": "America Gardens Theatre, EPCOT",
+     "lighting": "night",
+     "prompt": "A photorealistic nighttime scene outside the side exit of America Gardens Theatre after a performance, showing a small orderly group of guests behind a rope line and an empty illuminated stage door. Do not depict a celebrity or any readable notices.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    },
+    {
+     "passage": 1,
+     "moment": "the normal holiday rush",
+     "subject": "holiday evening foot traffic passing the America Gardens Theatre entrance",
+     "location": "American Adventure Pavilion, EPCOT",
+     "lighting": "evening",
+     "prompt": "A photorealistic wide view of holiday guests moving along the promenade near the America Gardens Theatre entrance, with the theater’s seating and stage area visible beyond. Show a lively but believable park flow, without signs, logos, or a celebrity.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    },
+    {
+     "passage": 1,
+     "moment": "this performance that is formal",
+     "subject": "formal Candlelight Processional orchestra in concert attire",
+     "location": "America Gardens Theatre, EPCOT",
+     "lighting": "night",
+     "prompt": "A photorealistic wide concert photograph focused on a seated orchestra in formal attire performing beneath warm stage lights at America Gardens Theatre, with empty narrator lectern and choir risers visible behind. The setting should feel traditional and reflective rather than like a ride show.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building",
+     "facts": ""
+    }
+   ]
+  },
+  "story-5": {
+   "headline": "Cruise Line Display Returns To Hollywood Studios",
+   "description": "Refreshed ships and destinations",
+   "topic": "Disney Cruise Line display",
+   "avoid": [
+    "Walt Disney"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "the Disney Cruise Line display has returned to Walt Disney Presents",
+     "subject": "Disney Cruise Line scale ship models in a glass exhibit case",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "A photorealistic wide interior photograph of a refreshed Disney Cruise Line exhibit with several whole white ocean cruise ship scale models arranged in a clean glass display case. The exhibit is seen within the quiet gallery, with no readable labels or people.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels",
+     "facts": "New photos in the display largely emphasize venues and offerings aboard the newer Wish-class ships"
+    },
+    {
+     "passage": 0,
+     "moment": "newer ships, destinations",
+     "subject": "cruise destination display with a white ocean cruise ship model and island landscape diorama",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "A photorealistic interior photograph of a whole white Disney-style ocean cruise ship scale model beside a detailed tropical island destination diorama in the updated display. Show the complete exhibit bay rather than a view, with warm gallery lighting and no readable text.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels",
+     "facts": "New photos in the display largely emphasize venues and offerings aboard the newer Wish-class ships"
+    },
+    {
+     "passage": 0,
+     "moment": "where the cruise line began",
+     "subject": "two original white ocean cruise ship scale models in a display case",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "A photorealistic wide photograph of two complete white ocean cruise ship scale models displayed together in a glass case, presenting the origins of the cruise line. Keep the surrounding exhibit understated, with imagery present but unreadable.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels",
+     "facts": "its original vessels"
+    },
+    {
+     "passage": 1,
+     "moment": "The newer ships and destinations are the headline pieces",
+     "subject": "new white ocean cruise ship scale model displayed before island destination imagery",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "A photorealistic photograph of a complete modern white ocean cruise ship scale model as the central object in a polished exhibit bay, backed by broad tropical destination imagery. Avoid readable signage, logos, and people.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels",
+     "facts": "New photos in the display largely emphasize venues and offerings aboard the newer Wish-class ships"
+    }
+   ]
+  },
+  "story-6-0": {
+   "headline": "Rohde Book And EPCOT Coasters Arrive",
+   "description": "Two new Disney World items",
+   "topic": "Floating Mountains book",
+   "avoid": [
+    "Joe Rohde"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "new book, Floating Mountains, is now being sold at Mombasa Marketplace",
+     "subject": "Floating Mountains hardcover book displayed upright on a wooden merchandise shelf",
+     "location": "Mombasa Marketplace, Disney’s Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic retail photograph of a single hardcover creativity and theme-park design book displayed face-out among neatly arranged books inside Mombasa Marketplace. Show the whole book and its illustrated cover without readable text, with African-inspired carved wood shelving behind it.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods",
+     "facts": "the book includes more than 50 behind-the-scenes photographs, sketches and pieces of original artwork"
+    },
+    {
+     "passage": 0,
+     "moment": "Animal Kingdom especially carries so much of that layered, deliberate detail",
+     "subject": "ornate weathered carved wooden merchandise cabinet filled with hardcover books, Floating Mountains book",
+     "location": "Mombasa Marketplace, Disney’s Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior still of a themed Animal Kingdom shop book section, centered on a weathered carved wooden cabinet with neatly stocked design books and no shoppers.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "the architecture, the storytelling",
+     "subject": "Expedition Everest mountain attraction with its weathered Himalayan village queue buildings",
+     "location": "Disney’s Animal Kingdom",
+     "lighting": "daylight",
+     "prompt": "Photorealistic daylight view of the complete snow-capped Expedition Everest mountain rising behind its detailed weathered Himalayan village-style queue structures. Frame the attraction as an immersive place with no guests or readable signs.",
+     "place": "Expedition Everest is a towering artificial Himalayan peak above elaborately themed village buildings in Disney’s Animal Kingdom",
+     "facts": "Expedition Everest: Legend of the Forbidden Mountain"
+    },
+    {
+     "passage": 0,
+     "moment": "the creative side of Disney",
+     "subject": "open hardcover book showing full-page theme-park concept sketches and photographs",
+     "location": "Mombasa Marketplace, Disney’s Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic editorial still of an open hardcover art book resting on a dark wood display table in Mombasa Marketplace, with visible but unreadable concept sketches and behind-the-scenes photographs across both pages. Include surrounding book displays softly in the background.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods",
+     "facts": "behind-the-scenes photographs, sketches and pieces of original artwork"
+    },
+    {
+     "passage": 0,
+     "moment": "World of Disney has a new Spaceship Earth coaster set",
+     "subject": "set of four geometric silver and white drink coasters arranged on a round display table",
+     "location": "World of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic product photograph of a complete four-piece drink coaster set with a bold geometric triangular pattern, arranged on a round retail display table inside World of Disney. Keep all coaster surfaces blank of readable branding and show the full set at real household scale.",
+     "place": "World of Disney is a large brightly lit retail store at Disney Springs with open merchandise displays and high ceilings",
+     "facts": ""
+    },
+    {
+     "passage": 0,
+     "moment": "Spaceship Earth is such a clean visual design",
+     "subject": "Spaceship Earth geodesic sphere attraction",
+     "location": "EPCOT, Disney World Resort",
+     "lighting": "daylight",
+     "prompt": "Photorealistic daylight still of the full Spaceship Earth geodesic sphere seen from the EPCOT entrance plaza, emphasizing its crisp repeating triangular panels. Keep the foreground clear and avoid readable signs.",
+     "place": "Spaceship Earth is a massive silver geodesic sphere at the entrance area of EPCOT",
+     "facts": ""
+    }
+   ]
+  }
+ },
+ "reviews": [
+  {
+   "card": "story-1-1",
+   "shows": "An empty, lantern-lit nighttime entrance beneath a timber-and-stone fantasy-style building, with roped-off gates and empty switchback railings leading to closed double doors. Decorative castle-like spires rise in the background.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": false,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [
+    "The prominent timber-and-stone entrance does not clearly correspond to a recognizable real Magic Kingdom attraction queue and looks like an invented fantasy building rather than a believable depiction of a specific Magic Kingdom location."
+   ],
+   "correction": "Use a clearly recognizable real Magic Kingdom attraction queue entrance, shown empty at night with its queue gates closed.",
+   "final": false
+  },
+  {
+   "card": "story-1-1",
+   "shows": "The illuminated circular Guardians of the Galaxy: Cosmic Rewind pavilion at night, shown full-width behind its modern forecourt. A large angular starship sculpture is mounted on a pedestal in front of the glowing blue-and-purple building, with landscaped planters and an open paved plaza.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-2-1",
+   "shows": "A complete indoor quick-service food collection counter is shown empty in the foreground, with a wide service opening, heat lamps, a few prepared meals on the counter, distant menu screens, bamboo walls, carved Polynesian-style tiki posts, and a rope queue. A few indistinct guests are visible far in the background at left.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-3-0",
+   "shows": "A wide indoor fine-art gallery view with five large wood sculptures on separate white pedestal plinths. The sculptures are abstract twisting, wave-like, leaf-like, and hollowed forms with visible wood grain; one has blue paint. Framed artwork and glass display cases line the walls, and a few indistinct people are visible in the distant background.",
+   "checks": {
+    "matches_story": false,
+    "matches_passage": false,
+    "shows_subject": false,
+    "right_place": true,
+    "true_to_article": false,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [
+    "The main pedestal pieces are abstract wood sculptures rather than recognizable Disney or Star Wars character carvings.",
+    "Because no character sculpture or Star Wars helmet-style bust is visible, the image does not clearly illustrate the reported salvaged-redwood character-sculpture collection."
+   ],
+   "correction": "Show several whole, recognizable salvaged-redwood Disney or Star Wars character carvings and/or helmet busts on separate gallery pedestals, with a mix of natural-grain and painted finishes in the Art of Disney setting.",
+   "final": false
+  },
+  {
+   "card": "story-3-0",
+   "shows": "A tall, abstract natural-finish reddish-brown wood sculpture stands upright on a dark gallery pedestal. Its carved, irregular organic form retains prominent flowing grain, knots, varied tones, and uneven natural contours. It is displayed indoors in a gallery-like shop with framed art on the walls, glass display cases, track lighting, and indistinct visitors in the background.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-3-1",
+   "shows": "A wide indoor specialty-art gallery with several dark wood pedestals topped by glass display cases containing glossy, abstract-looking carved wood sculptures. Framed landscape and fantasy-style artwork covers the walls, with additional display cases and art tables in the background. No people or readable signs are visible.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-4-0",
+   "shows": "A wide evening view of the America Gardens Theatre stage with a full seated orchestra performing in front, a large formal-robed holiday choir standing on risers behind it, and an unoccupied lectern at center stage. Warm amber lighting, snowflake-themed backdrop panels, decorated greenery, and a seated audience viewed from behind are visible, with World Showcase Lagoon behind the open-air stage.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-4-1",
+   "shows": "Holiday guests walking along a decorated evening promenade beside the America Gardens Theatre, with benches, a covered open-air stage, a seated audience, and a large holiday choir and orchestra performing beyond. Garland-wrapped lampposts, red bows, Christmas trees, and World Showcase Lagoon are visible.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-5-0",
+   "shows": "Several whole white Disney Cruise Line-style ocean cruise ship scale models arranged side by side in a long, clean glass exhibit case inside a museum-style gallery. The models have dark hulls, red funnels with small Mickey emblems, yellow lifeboats, and display supports beneath them. Large framed photographs of ship interiors and a ship scene hang on the curved wall behind the case; two distant visitors are visible at far right.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-5-1",
+   "shows": "A complete modern white ocean cruise ship scale model, supported on metal pedestals inside a clear glass exhibit case. It has a dark navy hull, red lower hull, two red-and-black funnels, rows of balcony cabins, and yellow lifeboats. Broad tropical island and ocean imagery fills the curved wall behind it, with framed ship-interior photographs at right in an indoor gallery.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": false,
+    "no_added_character": true
+   },
+   "issues": [
+    "It repeats the already-used image's main subject and activity: cruise ship scale models displayed in a glass exhibit case at Walt Disney Presents."
+   ],
+   "correction": "Use a distinctly different display element from the cruise exhibit, such as destination imagery, historic cruise artifacts, or a different non-model exhibit section.",
+   "final": false
+  },
+  {
+   "card": "story-5-1",
+   "shows": "A large wall-mounted video screen in an indoor cruise-line exhibit, playing footage of a Disney-style cruise ship at sea. Curved wall panels, framed cruise photographs, and a long glass display case holding several scale ship models surround it; one distant visitor is visible in the gallery background.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  },
+  {
+   "card": "story-6-0",
+   "shows": "A single large hardcover book is displayed face-out upright on a dark carved wooden merchandise shelf, with a full-color cover showing floating, vegetation-covered mountains above a landscape. Matching copies stand spine-out in a neat row to its right. The indoor shop has African-inspired carved wood, wooden tables and shelves of merchandise in the background.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true
+   },
+   "issues": [],
+   "correction": "",
+   "final": true
+  }
+ ]
+}

@@ -1,0 +1,605 @@
+{
+ "note": "The Dec 30, 2026 real-image run of the 12 After Hours cards: what the brief writer returned, what each final picture showed, and how a person judged it.",
+ "briefs": {
+  "story-1": {
+   "topic": "Disney After Hours events",
+   "avoid": [
+    "TRON",
+    "Cosmic Rewind"
+   ],
+   "headline": "Disney After Hours Returns In 2027",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "glowing blue futuristic ride canopy at night",
+     "location": "Magic Kingdom, Disney World Resort",
+     "lighting": "night",
+     "prompt": "Photorealistic wide nighttime photograph of the illuminated blue geometric ride canopy in Tomorrowland, with a mostly clear walkway and no visible riders. Emphasize its neon-like architectural glow against the dark sky.",
+     "place": "Tomorrowland has sleek white futuristic architecture and a large illuminated canopy beside broad pedestrian paths."
+    },
+    {
+     "passage": 0,
+     "subject": "Main Street storefront windows and glowing streetlamps",
+     "location": "Magic Kingdom, Disney World Resort",
+     "lighting": "night",
+     "prompt": "Photorealistic eye-level nighttime photograph down Main Street with warm shop windows, turn-of-the-century streetlamps, and a lightly populated pavement. Frame the castle in the distant background without making it the main subject.",
+     "place": "Main Street is a Victorian-style shopping avenue with ornate façades, warm windows, and a castle at the far end."
+    },
+    {
+     "passage": 1,
+     "subject": "sealed bottled water and wrapped ice cream treats in a park snack freezer",
+     "location": "Magic Kingdom, Disney World Resort",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close photograph of chilled bottled beverages and individually wrapped frozen treats neatly stocked in a brightly lit park snack freezer. Keep package labels unreadable and show no characters.",
+     "place": "Magic Kingdom snack locations use bright service counters, glass-front coolers, and themed interior finishes."
+    },
+    {
+     "passage": 1,
+     "subject": "smartphone showing a late-evening park event schedule",
+     "location": "EPCOT, Disney World Resort",
+     "lighting": "evening",
+     "prompt": "Photorealistic close-up of an adult hand holding a smartphone with an unreadable late-evening event schedule, set against softly blurred EPCOT pathway lighting. The phone screen should show generic blocks and times only, with no logos or readable text.",
+     "place": "EPCOT pathways at night are lined with modern lighting, landscaped planting beds, and illuminated attraction architecture."
+    }
+   ]
+  },
+  "story-2": {
+   "topic": "resort mobile order pickup",
+   "avoid": [],
+   "headline": "Resort Mobile Orders Require Proximity",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "smartphone showing a resort quick-service mobile order screen held beside a restaurant entrance",
+     "location": "Disney World Resort",
+     "lighting": "daylight",
+     "prompt": "Photorealistic close view of a guest holding a smartphone with a generic food-ordering interface while standing immediately outside a resort quick-service restaurant. The restaurant entrance and a small mobile pickup counter appear behind the phone, with no readable text or logos.",
+     "place": "Disney World resort quick-service restaurants typically have casual covered entrances, service counters, and adjacent outdoor walkways."
+    },
+    {
+     "passage": 0,
+     "subject": "mobile order pickup shelf with sealed takeout food bags at a resort quick-service restaurant",
+     "location": "Disney World Resort",
+     "lighting": "indoor",
+     "prompt": "Photorealistic interior still of a resort quick-service pickup area with several sealed paper food bags waiting on a counter and a clear queue space in front. No readable labels, logos, characters, or people are visible.",
+     "place": "Resort quick-service restaurants use bright casual dining interiors with order counters and designated pickup areas."
+    },
+    {
+     "passage": 0,
+     "subject": "resort quick-service kitchen pass with prepared meal trays waiting for pickup",
+     "location": "Disney World Resort",
+     "lighting": "indoor",
+     "prompt": "Photorealistic behind-the-counter view of several freshly prepared quick-service meal trays lined up at a stainless service pass, emphasizing the timing of mobile food orders. Keep all food packaging generic and free of readable branding.",
+     "place": "Resort hotel quick-service kitchens connect directly to service counters and pickup areas."
+    },
+    {
+     "passage": 1,
+     "subject": "smartphone displaying a generic Disney World trip-planning app beside a resort food counter",
+     "location": "Disney World Resort",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close-up of a hand holding a smartphone with a generic trip-planning interface showing simple map, reservation, and dining icons beside a resort food counter. The screen has no readable text, logos, or branded character imagery.",
+     "place": "Disney World resort food locations combine casual dining counters with nearby guest seating and hotel walkways."
+    },
+    {
+     "passage": 1,
+     "subject": "smartphone location-permission prompt over a blurred resort quick-service restaurant background",
+     "location": "Disney World Resort",
+     "lighting": "daylight",
+     "prompt": "Photorealistic over-the-shoulder image of a phone displaying a generic location-access prompt while the guest stands near a resort quick-service restaurant patio. Keep the interface abstract with no readable words or recognizable logos.",
+     "place": "Many Disney World resort quick-service venues open onto landscaped courtyards, pools, or covered outdoor walkways."
+    },
+    {
+     "passage": 1,
+     "subject": "guest hand using a smartphone beside a resort hotel dining pickup counter",
+     "location": "Disney World Resort",
+     "lighting": "evening",
+     "prompt": "Photorealistic evening still showing a hand using a smartphone at a quiet resort hotel mobile-order pickup counter, illustrating a phone-managed dining experience. The counter, menu boards, and signs must be blurred or unreadable, with no logos or characters.",
+     "place": "Disney World resort hotel dining areas remain brightly lit in the evening, with service counters near lobby and outdoor circulation spaces."
+    }
+   ]
+  },
+  "story-3": {
+   "topic": "salvaged redwood character carvings",
+   "avoid": [
+    "Ron Daniels",
+    "John Daniels",
+    "Star Wars",
+    "Buzz"
+   ],
+   "headline": "Redwood Character Carvings Arrive at Disney Springs",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "natural-finish salvaged redwood character sculpture with prominent swirling grain",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close-up of a hand-carved character sculpture made from a thick salvaged redwood section, with warm reddish-brown grain, knots, and chisel texture clearly visible. Display it alone on a dark gallery pedestal beneath focused retail spotlights.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    },
+    {
+     "passage": 0,
+     "subject": "painted salvaged redwood character sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic retail photograph of a brightly painted carved redwood character figure, visibly sculpted from irregular reclaimed wood rather than smooth molded material. Show its colorful paint against visible wood texture on a clean black pedestal.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    },
+    {
+     "passage": 0,
+     "subject": "group of hand-carved salvaged redwood character sculptures in mixed natural and painted finishes",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior view of a curated art display with several substantial redwood character sculptures, including bare natural-grain pieces and colorful painted pieces. Emphasize their varied irregular silhouettes and gallery presentation, with no shoppers visible.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    },
+    {
+     "passage": 1,
+     "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Extreme photorealistic detail photograph of an unpainted carved redwood sculpture, showing a dark natural knot, layered grain, small cracks, and deliberate chisel marks. The recognizable sculpted form is secondary to the reclaimed wood’s texture.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    },
+    {
+     "passage": 1,
+     "subject": "two contrasting redwood character sculptures, one painted and one natural finish",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic comparison display of two similarly sized hand-carved redwood character sculptures side by side: one in vivid polished paint and one left in rich natural wood grain. Use soft gallery spotlights and a neutral art-shop background.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    },
+    {
+     "passage": 1,
+     "subject": "large reclaimed redwood character carving displayed as collectible gallery art",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic medium shot of a substantial handmade redwood character carving on a low plinth, presented like a one-of-a-kind collectible rather than ordinary souvenir merchandise. Highlight the uneven reclaimed-wood edges, handmade contours, and warm overhead spotlight.",
+     "place": "an indoor gallery shop with framed artwork on the walls and sculptures in glass cases"
+    }
+   ]
+  },
+  "story-4": {
+   "topic": "Candlelight Processional performance",
+   "avoid": [
+    "Simu Liu",
+    "Shang-Chi"
+   ],
+   "headline": "Simu Liu Narrates EPCOT Candlelight Processional",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "Candlelight Processional narrator podium on the America Gardens Theatre stage",
+     "location": "EPCOT, America Gardens Theatre",
+     "lighting": "evening",
+     "prompt": "Photorealistic editorial photograph of the formal wooden narrator podium centered before a seated holiday orchestra and a large candlelit choir, with warm stage lighting and evergreen decorations. No performer at the podium, no readable text or logos.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    },
+    {
+     "passage": 0,
+     "subject": "Candlelight Processional choir in white robes holding glowing candles",
+     "location": "EPCOT, America Gardens Theatre",
+     "lighting": "evening",
+     "prompt": "Photorealistic wide photograph of a large holiday choir in plain white robes arranged on risers, each holding a small glowing candle, with an orchestra visible below. Emphasize the traditional Christmas concert atmosphere without showing recognizable faces.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    },
+    {
+     "passage": 0,
+     "subject": "Candlelight Processional orchestra musicians with string instruments and sheet music",
+     "location": "EPCOT, America Gardens Theatre",
+     "lighting": "evening",
+     "prompt": "Photorealistic close editorial image of violinists and cellists performing in the Candlelight Processional orchestra, lit by warm stage lights and surrounded by subtle holiday greenery. Frame instruments, music stands, and hands rather than identifiable faces.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    },
+    {
+     "passage": 1,
+     "subject": "guest greeting line beside the America Gardens Theatre exit",
+     "location": "EPCOT, America Gardens Theatre",
+     "lighting": "night",
+     "prompt": "Photorealistic candid-style photograph of a small, orderly line of guests near the theatre exit after a holiday performance, with a roped greeting area and warm decorative lights. Show the waiting guests from behind without a celebrity present or identifiable faces.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    },
+    {
+     "passage": 1,
+     "subject": "empty Candlelight Processional stage after the evening performance",
+     "location": "EPCOT, America Gardens Theatre",
+     "lighting": "night",
+     "prompt": "Photorealistic nighttime photograph of the empty Candlelight Processional stage just after a show, with the podium, orchestra chairs, choir risers, and holiday garlands still illuminated. The scene should feel quiet and reflective, without people or readable signage.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    },
+    {
+     "passage": 1,
+     "subject": "holiday-lit walkway outside America Gardens Theatre",
+     "location": "EPCOT, World Showcase",
+     "lighting": "night",
+     "prompt": "Photorealistic editorial photograph of guests walking past the softly lit theatre approach after an evening holiday concert, with warm seasonal lighting and distant World Showcase promenade activity. Keep the focus on the post-show atmosphere rather than crowds or landmarks.",
+     "place": "an open-air amphitheatre with rows of benches facing a covered stage beside World Showcase Lagoon, with no dome and no enclosed building"
+    }
+   ]
+  },
+  "story-5": {
+   "topic": "Disney Cruise Line exhibit",
+   "avoid": [],
+   "headline": "Cruise Line Display Returns to Hollywood Studios",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "white ocean cruise ship scale models in a glass display case",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close view of several detailed white cruise ship scale models arranged at different heights inside a refreshed museum display case. Focus on the ship silhouettes, miniature decks, and exhibition lighting without readable labels.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    },
+    {
+     "passage": 0,
+     "subject": "cruise destination globe exhibit with miniature ship route markers",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide detail of a modern cruise destination exhibit featuring a large blue ocean globe and small ship-route markers, framed by polished interpretive display panels with no readable text.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    },
+    {
+     "passage": 0,
+     "subject": "early cruise ship concept artwork in framed archival display panels",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic museum photograph of framed early cruise ship concept artwork and archival images displayed beside a newer ship model. Warm gallery lighting emphasizes the contrast between the older material and contemporary exhibit design.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    },
+    {
+     "passage": 1,
+     "subject": "vintage cruise ship brochure collection under museum glass",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close-up of vintage cruise brochures, route maps, and nautical promotional ephemera arranged under a glass-topped archival case. Show aged paper, careful mounting, and soft reflections, with no readable wording.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    },
+    {
+     "passage": 1,
+     "subject": "small historic cruise ship model beside a modern cruise ship model",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic comparative exhibit photograph of a compact early-era cruise ship scale model positioned beside a larger modern vessel model. The different hull shapes, deck layouts, and exhibit eras should be immediately clear.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    },
+    {
+     "passage": 1,
+     "subject": "archival cruise line development timeline with ship photographs",
+     "location": "Walt Disney Presents, Disney's Hollywood Studios",
+     "lighting": "indoor",
+     "prompt": "Photorealistic angled view of an exhibition timeline combining historic cruise photographs, ship imagery, and small artifact cases. Keep all text indistinct while making the evolution from early sailing years to a larger fleet visually apparent.",
+     "place": "an indoor museum-style gallery with glass display cases, scale models, framed photographs and curved wall panels"
+    }
+   ]
+  },
+  "story-6-0": {
+   "topic": "Floating Mountains book",
+   "avoid": [
+    "Joe Rohde"
+   ],
+   "headline": "Floating Mountains Book Reaches Animal Kingdom",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "hardcover creativity and Imagineering book displayed upright on a wooden merchandise shelf",
+     "location": "Mombasa Marketplace at Disney's Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close view of a hardcover design book standing face-out among curated park-themed books and small artisan goods, with its cover art visible but no readable lettering. Emphasize the book as newly arrived retail merchandise.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods"
+    },
+    {
+     "passage": 0,
+     "subject": "stack of hardcover creativity and Imagineering books on a carved wooden display table",
+     "location": "Mombasa Marketplace at Disney's Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic retail still of several identical hardcover books arranged in a neat stack on a richly textured wooden table, surrounded by tasteful small decorative merchandise. No people, readable text, logos, or character imagery.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods"
+    },
+    {
+     "passage": 0,
+     "subject": "metal drink coaster set with a silver geodesic sphere pattern in boxed retail packaging",
+     "location": "World of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic close-up of a premium coaster set for sale, showing multiple round coasters with a bold silver triangular geometric pattern, displayed in an open presentation box. Keep packaging text unreadable.",
+     "place": "A vast, bright retail store with white display fixtures, colorful merchandise zones, and high exposed ceilings."
+    },
+    {
+     "passage": 0,
+     "subject": "four round geometric-pattern drink coasters arranged on a tabletop merchandise display",
+     "location": "World of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic product photograph of four circular housewares coasters fanned neatly across a clean retail display table, each featuring a crisp spherical triangular-grid design. Show the product clearly without text, logos, people, or characters.",
+     "place": "A vast, bright retail store with white display fixtures, colorful merchandise zones, and high exposed ceilings."
+    },
+    {
+     "passage": 0,
+     "subject": "detailed carved wooden shop fixture holding art and architecture books",
+     "location": "Mombasa Marketplace at Disney's Animal Kingdom",
+     "lighting": "indoor",
+     "prompt": "Photorealistic medium still of an ornate dark-wood retail fixture stocked with design books and handmade-looking park merchandise, conveying the layered storytelling of the shop interior. No readable signs, logos, people, or characters.",
+     "place": "a bright white two-story East African style market building; inside, wooden shelves and tables of goods"
+    },
+    {
+     "passage": 0,
+     "subject": "large silver geodesic sphere landmark reflected in a set of round tabletop coasters",
+     "location": "EPCOT at Disney World Resort",
+     "lighting": "daylight",
+     "prompt": "Photorealistic editorial still of the famous silver geodesic sphere seen beyond a foreground tabletop with unbranded round coasters bearing a matching triangular-grid pattern. Keep the focus on the visual connection between the landmark and the housewares design, with no people or readable text.",
+     "place": "A broad futuristic entrance plaza centered on a giant silver geodesic sphere, with pale walkways and landscaped planters."
+    }
+   ]
+  },
+  "story-6-1": {
+   "topic": "Superdry store closure",
+   "avoid": [],
+   "headline": "Superdry Appears Temporarily Closed at Disney Springs",
+   "shots": [
+    {
+     "passage": 0,
+     "subject": "temporarily closed Superdry storefront with darkened glass entrance",
+     "location": "Disney Springs Town Center",
+     "lighting": "daylight",
+     "prompt": "Photorealistic editorial photograph of the temporarily closed Superdry retail storefront, with the glass entry doors shut and a subdued interior visible behind them. Frame the recognizable Town Center shopping promenade without readable signs or logos.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    },
+    {
+     "passage": 0,
+     "subject": "sparse clothing racks inside a temporarily closed apparel store",
+     "location": "Disney Springs Town Center",
+     "lighting": "indoor",
+     "prompt": "Photorealistic view through a store window into a dim apparel shop, showing widely spaced garment racks and a mostly empty sales floor. Emphasize the limited remaining merchandise and closed-store feeling, with no people or readable branding.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    },
+    {
+     "passage": 0,
+     "subject": "empty folded-clothing display table inside a closed fashion store",
+     "location": "Disney Springs Town Center",
+     "lighting": "indoor",
+     "prompt": "Close editorial photograph of a nearly bare wooden display table with only a few folded apparel items inside a darkened fashion store. Window reflections and unoccupied fixtures should convey uncertainty rather than a confirmed permanent closure.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    },
+    {
+     "passage": 0,
+     "subject": "closed glass retail doors with a small temporary notice holder",
+     "location": "Disney Springs Town Center",
+     "lighting": "daylight",
+     "prompt": "Photorealistic close view of shut glass retail doors at an apparel store, featuring an empty-looking notice holder and faint reflections of the outdoor shopping district. Do not make any posted text readable and do not show logos.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    },
+    {
+     "passage": 0,
+     "subject": "partially stocked wall of jackets and shirts in a quiet apparel store, Superdry store closure",
+     "location": "Disney Springs Town Center",
+     "lighting": "indoor",
+     "prompt": "Photorealistic interior-facing storefront shot of a clothing wall with only a small selection of jackets and shirts remaining, surrounded by empty shelving and open floor space. No shoppers, logos, labels, or readable text.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    },
+    {
+     "passage": 0,
+     "subject": "vacant clothing display fixtures behind an apparel store window",
+     "location": "Disney Springs Town Center",
+     "lighting": "evening",
+     "prompt": "Photorealistic evening photograph of unoccupied clothing display fixtures visible behind a retail window, with warm promenade lights reflecting across the glass. The scene should suggest a store in transition without implying a confirmed permanent closure.",
+     "place": "Town Center is an open-air retail district with contemporary storefronts, paved walkways, and landscaped pedestrian areas."
+    }
+   ]
+  }
+ },
+ "cards": [
+  {
+   "id": "story-1-0",
+   "subject": "glowing blue futuristic ride canopy at night",
+   "shows": "A wide nighttime view of the blue illuminated geometric TRON Lightcycle / Run canopy in Tomorrowland, with sleek white futuristic buildings, a mostly empty pedestrian walkway, landscaping, and a dark sky.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "glowing blue futuristic ride canopy at night",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-1-1",
+   "subject": "smartphone showing a late-evening park event schedule",
+   "shows": "An adult hand holding a smartphone with a blurred, color-block event schedule in front of an illuminated EPCOT pathway at dusk, with Spaceship Earth visible in the background.",
+   "verdict": "weak",
+   "attempts": [
+    {
+     "subject": "sealed bottled water and wrapped ice cream treats in a park snack freezer",
+     "outcome": "image_relevance",
+     "detail": "Replace the Mickey-head-shaped bars with generic individually wrapped ice cream treats, while retaining the bottled water, other bottled beverages, glass-front "
+    },
+    {
+     "subject": "smartphone showing a late-evening park event schedule",
+     "outcome": "image_relevance",
+     "detail": "Blur or simplify the schedule so the time labels are not readable while retaining generic schedule blocks."
+    },
+    {
+     "subject": "smartphone showing a late-evening park event schedule",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-2-0",
+   "subject": "smartphone showing a resort quick-service mobile order screen held beside a restaurant entrance",
+   "shows": "A close daylight view of a guest’s hand holding a smartphone displaying a generic food-ordering interface with meal photos and buttons, immediately beside a covered quick-service restaurant entrance and pickup counter. A staff member, food bags, outdoor walkway, palm trees, and resort-style buildings are visible in the background.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "smartphone showing a resort quick-service mobile order screen held beside a restaurant entrance",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-2-1",
+   "subject": "smartphone displaying a generic Disney World trip-planning app beside a resort food counter",
+   "shows": "A hand holding a smartphone with a generic trip-planning interface showing a map and simple dining, hotel, calendar, and location icons inside a resort-style quick-service food area with a serving counter, display case, seating, and hotel-lobby walkway visible behind it.",
+   "verdict": "weak",
+   "attempts": [
+    {
+     "subject": "smartphone displaying a generic Disney World trip-planning app beside a resort food counter",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-3-0",
+   "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+   "shows": "A close indoor view of a large unpainted reddish-brown wood sculpture with a dark central knot, visible grain, cracks, and pronounced hand-chiseled facets. The carving has a rough figure-like form and stands inside a gallery-style shop with framed art on the walls and glass display cases in the background.",
+   "verdict": "weak",
+   "attempts": [
+    {
+     "subject": "natural-finish salvaged redwood character sculpture with prominent swirling grain",
+     "outcome": "output_moderation",
+     "detail": "OpenAI image API error 400: {\n  \"error\": {\n    \"message\": \"Your request was rejected by the safety system. If you believe this is an error, contact us at help.o"
+    },
+    {
+     "subject": "painted salvaged redwood character sculpture on a gallery pedestal",
+     "outcome": "output_moderation",
+     "detail": "OpenAI image API error 400: {\n  \"error\": {\n    \"message\": \"Your request was rejected by the safety system. If you believe this is an error, contact us at help.o"
+    },
+    {
+     "subject": "group of hand-carved salvaged redwood character sculptures in mixed natural and painted finishes",
+     "outcome": "output_moderation",
+     "detail": "OpenAI image API error 400: {\n  \"error\": {\n    \"message\": \"Your request was rejected by the safety system. If you believe this is an error, contact us at help.o"
+    },
+    {
+     "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+     "outcome": "image_relevance",
+     "detail": "Use a close-up of an unpainted redwood carving with the knot, grain, cracks, and hand-carved texture prominent, but make the carved form abstract or not recogni"
+    },
+    {
+     "subject": "unpainted redwood carving with a knot and rough hand-carved texture",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-3-1",
+   "subject": "hand-carved salvaged redwood sculpture display shelf with varied wood-grain finishes",
+   "shows": "An indoor gallery-shop display table holds several large hand-carved natural-wood sculptures with irregular live edges, knots, visible grain, and varied brown and reddish wood tones. Framed artwork and glass display cases are visible in the background.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "two contrasting redwood character sculptures, one painted and one natural finish",
+     "outcome": "output_moderation",
+     "detail": "OpenAI image API error 400: {\n  \"error\": {\n    \"message\": \"Your request was rejected by the safety system. If you believe this is an error, contact us at help.o"
+    },
+    {
+     "subject": "large reclaimed redwood character carving displayed as collectible gallery art",
+     "outcome": "output_moderation",
+     "detail": "OpenAI image API error 400: {\n  \"error\": {\n    \"message\": \"Your request was rejected by the safety system. If you believe this is an error, contact us at help.o"
+    },
+    {
+     "subject": "hand-carved salvaged redwood sculpture display shelf with varied wood-grain finishes",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-4-0",
+   "subject": "Candlelight Processional narrator podium on the America Gardens Theatre stage",
+   "shows": "A warm evening view from the audience benches of an open-air stage decorated for Christmas, with a formal wooden podium centered in front of a seated orchestra, a large candle-holding choir on risers, evergreen garlands, poinsettias, lit trees, and World Showcase Lagoon visible behind the stage.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "Candlelight Processional narrator podium on the America Gardens Theatre stage",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-4-1",
+   "subject": "guest greeting line beside the America Gardens Theatre exit",
+   "shows": "A nighttime view beside the America Gardens Theatre at EPCOT: a small roped line of guests seen from behind waits along a landscaped walkway beside the amphitheatre seating. The holiday-decorated stage, orchestra/choir area, warm lamps, trees, and World Showcase Lagoon are visible.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "guest greeting line beside the America Gardens Theatre exit",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-5-0",
+   "subject": "cruise destination globe exhibit with miniature ship route markers",
+   "shows": "An indoor museum-style cruise exhibit centered on a large blue globe of the Americas, with miniature cruise ships and illuminated route lines mounted on its surface. Surrounding it are destination photographs, display panels, and a glass case holding scale cruise-ship models.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "white ocean cruise ship scale models in a glass display case",
+     "outcome": "image_relevance",
+     "detail": "Use otherwise similar white cruise ship scale models in the glass exhibit case, but remove or obscure the character emblems on the funnels."
+    },
+    {
+     "subject": "white ocean cruise ship scale models in a glass display case",
+     "outcome": "image_relevance",
+     "detail": "Correct the malformed projecting red hull pieces so each scale ship has a believable, self-contained hull on its display supports."
+    },
+    {
+     "subject": "cruise destination globe exhibit with miniature ship route markers",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-5-1",
+   "subject": "vintage cruise ship brochure collection under museum glass",
+   "shows": "An indoor museum-style gallery with a glass-topped display case holding aged ocean-liner brochures, a route map, cruise photographs, nautical postcards, a compass, and a small brass viewing tool. Other glass cases, ship models, and framed historical photos are visible in the background.",
+   "verdict": "weak",
+   "attempts": [
+    {
+     "subject": "vintage cruise ship brochure collection under museum glass",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-6-0",
+   "subject": "hardcover creativity and Imagineering book displayed upright on a wooden merchandise shelf",
+   "shows": "A hardcover book standing face-out on a wooden merchandise shelf, its cover showing lush floating rock mountains and waterfalls. Other copies of the book, carved wooden goods, and woven baskets are beside it, with a bright market-style shop interior and wooden displays in the background.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "hardcover creativity and Imagineering book displayed upright on a wooden merchandise shelf",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  },
+  {
+   "id": "story-6-1",
+   "subject": "empty folded-clothing display table inside a closed fashion store",
+   "shows": "A view through glass into a contemporary dark fashion store, centered on a large wooden display table holding three small stacks of folded shirts, with clothing racks and mostly open fixtures behind it. Faint window reflections and an outdoor pedestrian area are visible at the right.",
+   "verdict": "matches",
+   "attempts": [
+    {
+     "subject": "temporarily closed Superdry storefront with darkened glass entrance",
+     "outcome": "image_relevance",
+     "detail": "Show a believable Town Center storefront with shut darkened glass doors, a subdued and sparsely stocked interior, and a clear non-readable visual indication of "
+    },
+    {
+     "subject": "sparse clothing racks inside a temporarily closed apparel store",
+     "outcome": "image_relevance",
+     "detail": "Use a window view of an unmistakably closed apparel store with mostly empty, widely spaced racks, very limited remaining garments, and no people; retain a plaus"
+    },
+    {
+     "subject": "empty folded-clothing display table inside a closed fashion store",
+     "outcome": "accepted",
+     "detail": ""
+    }
+   ]
+  }
+ ]
+}

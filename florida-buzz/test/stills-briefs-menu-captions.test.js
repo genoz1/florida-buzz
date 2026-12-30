@@ -95,6 +95,7 @@ async function harness({ aiText = writer(), respond = () => ({ status: 'accepted
     supabase: null,
     aiText,
     deps: {
+      fetchBuffer: async () => buffer,
       resolveScenePlan: async () => ({
         plan: buildScenePlan({ scriptText: SCRIPT, totalSeconds: 300, sources: SOURCES }),
       }),
@@ -299,7 +300,7 @@ test('regenerate uses the direction or a new subject and never reuses the old pr
   assert.doesNotMatch(blank.prompt, /restaurant|buffet/i);
 
   const directed = await h.pipeline.regenerateStillForReview(episode, 'story-1-0', { direction: 'Close-up of a ship model' });
-  assert.equal(directed.visual_shot.subject, 'ship model close-up');
+  assert.match(directed.visual_shot.subject, /^ship model close-up/);
   assert.equal(directed.rejection_note, 'Close-up of a ship model');
   assert.equal(h.aiText.calls.filter((call) => !call.direction && !call.tried).length, 1);
 });

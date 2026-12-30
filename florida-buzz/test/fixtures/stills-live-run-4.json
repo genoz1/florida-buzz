@@ -1,0 +1,288 @@
+{
+ "note": "The reviewer's own words and the brief writer's answers for the carving story in the fourth real run.",
+ "reviews": [
+  {
+   "call": 19,
+   "card": "story-3-0",
+   "good": true,
+   "shot": "glass art display case holding finished redwood animal sculptures",
+   "shows": "A large glass display case on a wooden base holds five finished carved wood animal sculptures: a natural-wood owl on a stump, a painted blue-and-orange bird, a natural-finish fox, a painted sea turtle on a dark pedestal, and a natural-finish rabbit. The carvings show visible wood grain and carved texture. Behind the case is a warmly lit indoor gallery shop with framed artwork on the walls, additional display cases, and a few indistinct visitors.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true,
+    "finished_object": true,
+    "no_invented_original": true,
+    "shows_service": true
+   },
+   "issues": [],
+   "correction": ""
+  },
+  {
+   "call": 21,
+   "card": "story-3-0",
+   "good": false,
+   "shot": "wide interior view of Art of Disney",
+   "shows": "A wide indoor gallery-shop interior with framed artwork covering the walls, print racks, display pedestals, and glass cases. The nearest glass case holds a large glossy brown wood sculpture with a tall, irregular tree-like form and several indistinct carved figures or protrusions around its base; a second smaller brown sculpture is displayed in a case at left. A few shoppers are visible in the distance.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": true,
+    "no_added_character": true,
+    "finished_object": false,
+    "no_invented_original": true,
+    "shows_service": true
+   },
+   "issues": [
+    "The prominent foreground wood sculpture is an irregular, highly detailed tree-like form whose intended character or finished subject is not clearly recognizable. The story is specifically about finished Disney and Star Wars character carvings."
+   ],
+   "correction": "Keep the wide Art of Disney gallery interior, but show clearly finished, recognizable redwood character sculptures in the display cases, with visible natural grain or character-specific painted finishes."
+  },
+  {
+   "call": 27,
+   "card": "story-3-1",
+   "good": false,
+   "shot": "wide interior view of Art of Disney",
+   "shows": "A wide indoor gallery-shop interior with framed artwork covering the walls, several glass display cases, and a very large dark natural-wood carving arranged upright in the central case. The central carving has a knotted, root-like, heavily textured form with small indistinct carved figures or relief details, rather than a clearly recognizable finished character shape. Smaller wood sculptures stand in cases at right. A few shoppers are in the background.",
+   "checks": {
+    "matches_story": true,
+    "matches_passage": true,
+    "shows_subject": true,
+    "right_place": true,
+    "true_to_article": true,
+    "not_duplicate": false,
+    "no_added_character": true,
+    "finished_object": false,
+    "no_invented_original": true,
+    "shows_service": true
+   },
+   "issues": [
+    "It duplicates the already-used wide gallery view with prominent natural-wood carvings in glass cases.",
+    "The dominant central carving is an ambiguous root-like form rather than a clearly finished, recognizable character sculpture or helmet-style bust."
+   ],
+   "correction": "Use a materially different wide interior view of the gallery, centered on a display of clearly recognizable finished character carvings or Star Wars helmet busts rather than another large root-like wood sculpture."
+  }
+ ],
+ "writer": {
+  "brief": {
+   "headline": "Redwood Character Carvings Arrive At Disney Springs",
+   "description": "Painted and natural finishes",
+   "topic": "redwood character sculptures",
+   "avoid": [
+    "Ron Daniels",
+    "John Daniels"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "salvaged redwood sculptures of Disney and Star Wars characters",
+     "subject": "natural-finish Grogu redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic gallery photograph of a full-body natural-finish Grogu sculpture carved from salvaged redwood, displayed alone on a pedestal. Keep the visible wood grain and natural carving texture prominent.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "A full-body natural-finish Grogu sculpture"
+    },
+    {
+     "passage": 0,
+     "moment": "painted pieces as well as natural-finish carvings",
+     "subject": "painted Mickey Mouse redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic retail gallery image of a whole painted Mickey Mouse sculpture carved from redwood on a pedestal, with character-specific painted color details over the carved form. Show surrounding art displays softly in the background.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "a painted Mickey Mouse sculpture"
+    },
+    {
+     "passage": 0,
+     "moment": "more of the wood grain stays visible",
+     "subject": "natural-finish Minnie Mouse redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic interior still of a complete natural-finish Minnie Mouse sculpture carved from salvaged redwood, displayed as fine art on a pedestal. The unpainted carved form should visibly retain the redwood grain.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "a natural-finish Minnie Mouse"
+    },
+    {
+     "passage": 1,
+     "moment": "The grain is visible. The texture stays there.",
+     "subject": "unpainted standing Pinocchio redwood carving on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic gallery photograph of a whole standing Pinocchio carving in unpainted salvaged redwood, presented on a pedestal. Emphasize its visible natural grain and handmade carved texture without a close-up view.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "An unpainted standing Pinocchio carving"
+    },
+    {
+     "passage": 1,
+     "moment": "Bright colors, clearer visual read",
+     "subject": "painted Winnie the Pooh redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic art-shop still of a complete painted Winnie the Pooh redwood sculpture on a pedestal, with bright character-specific colors across the carved form. Frame it as a finished collectible artwork rather than ordinary merchandise.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "a painted Winnie the Pooh sculpture"
+    },
+    {
+     "passage": 1,
+     "moment": "A redwood Star Wars carving",
+     "subject": "natural-finish Mandalorian helmet redwood bust on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic indoor gallery shot of a natural-finish Mandalorian helmet-style bust carved from salvaged redwood, displayed alone on a pedestal. Include the darker stain around the visor and visible wood grain across the helmet.",
+     "place": "The shop displays Disney art and collectible character sculptures.",
+     "facts": "a natural-finish Mandalorian helmet, with darker stain around the visor"
+    }
+   ]
+  },
+  "story-3-0": {
+   "headline": "Redwood Character Sculptures Arrive At Disney Springs",
+   "description": "Natural and painted wood art",
+   "topic": "salvaged redwood character sculptures",
+   "avoid": [
+    "Ron Daniels",
+    "John Daniels"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "The Art of Disney has brought in something that is very different",
+     "subject": "natural-finish Minnie Mouse redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic gallery photograph of a full-height natural-finish Minnie Mouse redwood sculpture standing on a simple pedestal inside The Art of Disney. The carving visibly retains warm wood color variation and grain, surrounded by other art displays without readable signs.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "natural-finish Minnie Mouse"
+    },
+    {
+     "passage": 0,
+     "moment": "the collection includes painted pieces",
+     "subject": "painted Winnie the Pooh redwood sculpture on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide gallery photograph of a finished painted Winnie the Pooh redwood sculpture displayed as collectible art on a pedestal. Show the complete figure and its carved wooden form among softly lit art cases, with no readable labels.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "a painted Winnie the Pooh sculpture"
+    },
+    {
+     "passage": 0,
+     "moment": "Star Wars characters",
+     "subject": "natural-finish Mandalorian helmet redwood bust on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic gallery photograph of a full natural-finish Mandalorian helmet sculpture carved from redwood, presented on a pedestal in The Art of Disney. Its darker stained visor contrasts with the visible natural wood grain; no readable signage.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "darker stain around the visor"
+    },
+    {
+     "passage": 0,
+     "moment": "carved redwood Disney character",
+     "subject": "unpainted standing Pinocchio redwood carving on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full-object image of an unpainted standing Pinocchio redwood carving displayed as a finished sculpture on a gallery pedestal. The complete carved figure has visible natural redwood grain and is framed by softly lit artwork displays.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "An unpainted standing Pinocchio carving"
+    },
+    {
+     "passage": 0,
+     "moment": "salvaged redwood sculptures",
+     "subject": "painted Darth Vader helmet-style redwood bust on a gallery pedestal",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic interior gallery photograph of a finished painted Darth Vader helmet-style bust carved from redwood and displayed on a pedestal. Show the entire sculpture clearly, with neighboring art pedestals out of focus and no readable labels.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "helmet-style busts"
+    },
+    {
+     "passage": 0,
+     "moment": "The Art of Disney more than anywhere else",
+     "subject": "glass art display case holding finished redwood character sculptures",
+     "location": "The Art of Disney, Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic wide interior view of a glass display case at The Art of Disney containing several finished redwood character sculptures, including painted and natural-wood pieces. Emphasize the gallery presentation and varied finished sculptures, without readable signs or labels.",
+     "place": "The shop displays Disney artwork and collectible sculptures.",
+     "facts": "a mix of painted works and carvings that leave the wood’s natural color and grain visible"
+    }
+   ]
+  },
+  "story-3-1": {
+   "headline": "Redwood Carvings Bring Art To Disney Springs",
+   "description": "Painted and natural finishes",
+   "topic": "redwood Star Wars carvings",
+   "avoid": [
+    "Ron Daniels",
+    "John Daniels"
+   ],
+   "shots": [
+    {
+     "passage": 0,
+     "moment": "The grain is visible.",
+     "subject": "natural-finish Mandalorian helmet redwood carving with a dark visor stain",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic product photograph of a whole natural-finish Mandalorian helmet carved from redwood, displayed on a gallery pedestal. The wood grain is clearly visible across the helmet, with a darker stain around the visor.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "a natural-finish Mandalorian helmet, with darker stain around the visor"
+    },
+    {
+     "passage": 0,
+     "moment": "And then there are the painted versions",
+     "subject": "painted Darth Vader helmet-style redwood bust",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full view of a painted Darth Vader helmet-style redwood bust on an individual gallery pedestal, using character-specific color details over the carved form. Frame the complete sculpture with a softly blurred art-gallery background.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "a painted Darth Vader"
+    },
+    {
+     "passage": 0,
+     "moment": "Bright colors, clearer visual read",
+     "subject": "painted Stormtrooper helmet-style redwood bust",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic full product shot of a painted Stormtrooper helmet-style redwood bust on a display pedestal in the art gallery. Show the complete finished carving and its bright painted character-specific details.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "a painted Stormtrooper"
+    },
+    {
+     "passage": 0,
+     "moment": "The Buzz Board question around these asks whether people would prefer painted or natural finish",
+     "subject": "two finished redwood Star Wars helmet sculptures with painted and natural finishes",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic comparison display of two distinct finished Star Wars helmet sculptures on separate gallery pedestals: one painted and one in natural redwood with visible grain. Compose the display as an art collector’s choice between finishes, without readable labels.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "a mix of painted works and carvings that leave the wood’s natural color and grain visible"
+    },
+    {
+     "passage": 0,
+     "moment": "There’s also something nice about salvaged material being used for this.",
+     "subject": "finished natural-redwood Mandalorian helmet sculpture on a gallery pedestal",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic gallery photograph of a whole finished natural-redwood Mandalorian helmet sculpture resting on a clean pedestal. Emphasize it as handmade art with natural color and visible wood grain, not as a raw log.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "created the pieces from salvaged ancient redwood"
+    },
+    {
+     "passage": 0,
+     "moment": "Disney Springs has become a useful place for Disney to try out the more niche and unusual stuff",
+     "subject": "glass display case of finished redwood Star Wars helmet sculptures",
+     "location": "The Art of Disney at Disney Springs",
+     "lighting": "indoor",
+     "prompt": "Photorealistic medium-wide photograph of a glass display case containing several whole finished redwood Star Wars helmet-style sculptures, including painted and natural-finish designs. Show the case as a curated art-collecting display rather than a general store interior.",
+     "place": "The gallery shop displays Disney art, sculptures, prints, and collectibles.",
+     "facts": "a choice between character sculptures and Star Wars busts"
+    }
+   ]
+  }
+ }
+}

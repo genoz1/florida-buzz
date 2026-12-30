@@ -315,11 +315,14 @@ function buildScenePlan({
         briefKey: still.briefKey || still.storyKey || '',
         shotIndex: Number(still.shotIndex ?? still.imageIndex) || 0,
         storySources: still.storySources || [],
+        briefPassages: still.briefPassages || [],
         captionBeats,
         imageIndex: Number(still.imageIndex) || i,
         visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: Number(still.imageIndex) || i }),
         segmentSlug: segment.slug,
         sourceTitle: still.sourceTitle || '',
+        sourceUrl: still.sourceUrl || '',
+        storyImageUrl: still.storyImageUrl || '',
       });
     });
   });
