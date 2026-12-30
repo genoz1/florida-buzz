@@ -31,19 +31,24 @@ function articleTextOf(source) {
   return plainArticleText(source?.article_text || source?.meta?.article_text || '');
 }
 
-/** Add each included article's own text. Stories keep working from the summary when it cannot be read. */
+/** Add each included article's own text and image. Stories keep working from the summary when they cannot be read. */
 async function withArticleText(supabase, sources = []) {
   const wanted = new Set(sources
-    .filter((source) => source?.included !== false && ['article', 'guide'].includes(source?.source_kind) && !articleTextOf(source))
+    .filter((source) => source?.included !== false && ['article', 'guide'].includes(source?.source_kind) && !(articleTextOf(source) && source.image_url))
     .map(articleSlug).filter(Boolean));
   if (!supabase || !wanted.size) return sources;
   try {
-    const { data, error } = await supabase.from('articles').select('slug, body_html').in('slug', [...wanted]);
+    const { data, error } = await supabase.from('articles').select('slug, body_html, image_url').in('slug', [...wanted]);
     if (error) throw new Error(error.message);
-    const bodies = new Map((data || []).map((row) => [row.slug, row.body_html]));
+    const rows = new Map((data || []).map((row) => [row.slug, row]));
     return sources.map((source) => {
-      const body = wanted.has(articleSlug(source)) ? bodies.get(articleSlug(source)) : '';
-      return body ? { ...source, article_text: plainArticleText(body) } : source;
+      const row = wanted.has(articleSlug(source)) ? rows.get(articleSlug(source)) : null;
+      if (!row) return source;
+      return {
+        ...source,
+        ...(row.body_html && !articleTextOf(source) ? { article_text: plainArticleText(row.body_html) } : {}),
+        ...(row.image_url && !source.image_url ? { image_url: row.image_url } : {}),
+      };
     });
   } catch (err) {
     console.warn(`[podcasts] Article text unavailable for stills, using summaries: ${err.message}`);

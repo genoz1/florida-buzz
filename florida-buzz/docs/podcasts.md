@@ -205,6 +205,7 @@ The feature is off until OAuth is configured:
 ```
 PODCASTS_YOUTUBE_ENABLED=false
 PODCASTS_YOUTUBE_IMAGES_PER_TOPIC=2
+PODCASTS_STILLS_STORY_PHOTOS=false
 PODCASTS_YOUTUBE_INTRO_SECONDS=8.3
 PODCASTS_YOUTUBE_PRIVACY=private
 YOUTUBE_CHANNEL_ID=UCYFeYqxaQ1ue1UK_4oqsNxw
@@ -220,6 +221,15 @@ New, unverified Google API projects may have API uploads restricted to private v
 The upload is idempotent: an existing `podcast_assets` row at `youtube/<episode-id>` prevents duplicate uploads.
 
 Published episodes can re-queue video work without changing podcast publish state via **Retry YouTube video** in admin (`POST /admin/podcasts/episodes/:id/youtube-retry`). Job start, still reuse/generate, skips, and failures are logged under `[podcasts] YouTube…`.
+
+### Story images on stills
+
+When the article behind a story has an image our news process made with AI (`ai-article-…`), one card of that story uses it instead of a new picture. It goes on the card whose passage it fits best, is trimmed to 16:9 without stretching, and is saved at 1920×1080. The other card gets a new, different picture.
+
+- The image must pass the same review as a generated picture. It is also turned down for a recognizable face, garbled lettering, an invented look for the real thing in the story, or softness at full screen. The card then says why, and a new picture is made. There is no default photo.
+- An image is offered once per board and never appears twice. **Reject & regenerate** always makes a new picture. **Regenerate selected** can use a story image the board has not shown yet, unless the card has a direction.
+- Approval stays manual, and approved cards are not changed.
+- Photos copied from source sites (`src-article-…`) have no recorded permission. They stay unused unless `PODCASTS_STILLS_STORY_PHOTOS=true`. Guide, review and older `article-…` images are never used, because their names do not say where they came from.
 
 ### Video approval and interrupted renders
 

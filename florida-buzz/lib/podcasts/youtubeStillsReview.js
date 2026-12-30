@@ -445,8 +445,21 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     return saveApproval(episode, { ...board, status: 'approved', items, last_error: null });
   }
 
+  /** The redo goes on with new pictures when story images cannot be placed. */
+  async function placeStoryImages(episodeId, ids) {
+    const none = { placed: new Map(), turnedDown: new Map() };
+    if (!ids.length || !videoPipeline?.placeStoryImagesForReview) return none;
+    try {
+      return await videoPipeline.placeStoryImagesForReview(await store.getEpisodeById(episodeId), ids);
+    } catch (err) {
+      console.warn(`[podcasts] Story images skipped for ${episodeId}: ${err.message}`);
+      return none;
+    }
+  }
+
+  /** Rejecting one card always makes a new picture. */
   async function rejectStill(episode, stillId, note = '') {
-    return rejectStillsBulk(episode, [stillId], note);
+    return rejectStillsBulk(episode, [stillId], note, {}, { storyImages: false });
   }
 
   function normalizeStillNotes(noteById = {}) {
@@ -460,7 +473,11 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     return out;
   }
 
-  async function rejectStillsBulk(episode, stillIds, note = '', noteById = {}) {
+  /**
+   * Redo the chosen cards. A story whose own image this board has never shown gets it
+   * on one of them. Every other card, and any card with a direction, gets a new picture.
+   */
+  async function rejectStillsBulk(episode, stillIds, note = '', noteById = {}, { storyImages = true } = {}) {
     if (!videoPipeline?.regenerateStillForReview) {
       throw new Error('Still regeneration unavailable');
     }
@@ -507,7 +524,19 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     });
 
     let lastError = null;
+    const undirected = storyImages ? working.filter((item) => selected.has(item.id) && !item.rejection_note).map((item) => item.id) : [];
+    const { placed, turnedDown } = await placeStoryImages(episode.id, undirected);
+    if (placed.size || turnedDown.size) {
+      const latest = await store.getEpisodeById(episode.id);
+      const latestBoard = getStillsBoard(latest);
+      working = latestBoard.items.map((item) => {
+        if (placed.has(item.id)) return { ...item, ...placed.get(item.id), rejection_note: '' };
+        return turnedDown.has(item.id) ? { ...item, story_image: turnedDown.get(item.id) } : item;
+      });
+      await saveStillsBoard(store, latest, { ...latestBoard, items: working });
+    }
     for (const stillId of ids) {
+      if (placed.has(stillId)) continue;
       const boardItem = working.find((item) => item.id === stillId) || board.items.find((item) => item.id === stillId);
       const direction = directionFor(boardItem || { id: stillId });
       const fresh = await store.getEpisodeById(episode.id);

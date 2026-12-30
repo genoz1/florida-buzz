@@ -53,7 +53,11 @@ const { withArticleText } = require('./stillArticles');
 const {
   closestPictures, hintsAtCharacter, isIncidentalMark, objectsToCharacter, repeatLevel, repeatsHeldPhone, repeatsScene, wantsCharacter,
 } = require('./stillRules');
-const { charactersIn, maskCharacters } = require('./stillSubjects');
+const { attractionsIn, charactersIn, maskCharacters } = require('./stillSubjects');
+const {
+  STORY_IMAGE_CHECKS, STORY_IMAGE_INSTRUCTIONS, fitStoryImage, mentionsGarbledText, storyImageKind, storyImageQuestion,
+} = require('./storyImages');
+const { imageIdentity } = require('../articleImages');
 const { alignCaptions } = require('./captionAlignment');
 const {
   fitCoverFrame,
@@ -341,12 +345,12 @@ function refusedCharactersOf(item) {
     .map((attempt) => attempt.characters);
 }
 
-const failedChecks = (checks) => Object.keys(REVIEW_CHECKS).filter((name) => checks?.[name] === false);
+const failedChecks = (checks) => Object.keys(STORY_IMAGE_CHECKS).filter((name) => checks?.[name] === false);
 
 /** Short reason an editor can act on. */
 function rejectionReason({ checks = null, correction = '', unavailable = false } = {}) {
   if (unavailable) return 'The picture could not be checked.';
-  const reasons = failedChecks(checks).map((name) => REVIEW_CHECKS[name]);
+  const reasons = failedChecks(checks).map((name) => STORY_IMAGE_CHECKS[name]);
   return (reasons.length ? reasons.join(' ') : String(correction || 'The picture did not pass the check.')).slice(0, 300);
 }
 
@@ -421,7 +425,7 @@ function createVideoPipeline({
   function settleReview(review, shot, { siblings = [], used = [], characters = [] } = {}) {
     if (!review?.checks) return review;
     const checks = { ...review.checks };
-    const named = Object.values(REVIEW_CHECKS);
+    const named = Object.values(STORY_IMAGE_CHECKS);
     const listed = review.issues.filter((issue) => !named.includes(issue));
     const aboutCharacters = (issue) => wantsCharacter(issue) || objectsToCharacter(issue, characters);
     const real = listed.filter((issue) => !isIncidentalMark(issue) && !aboutCharacters(issue));
@@ -444,7 +448,7 @@ function createVideoPipeline({
       ...review,
       acceptable: fine,
       relevanceAcceptable: fine,
-      issues: [...failed.map((name) => REVIEW_CHECKS[name]), ...real],
+      issues: [...failed.map((name) => STORY_IMAGE_CHECKS[name]), ...real],
       correction: fine ? '' : repeated ? 'Show a different object, place or moment from the story.' : review.correction,
       checks,
     };
@@ -476,6 +480,140 @@ function createVideoPipeline({
     } catch (err) {
       return { ok: false, unavailable: true, correction: `review_unavailable: ${err.message}` };
     }
+  }
+
+  /**
+   * Judge a story's own image with the checks every picture gets, plus a few of its own.
+   * `scenes` are the cards it could go on. Returns the one whose passage it fits best.
+   */
+  async function reviewStoryImage(buffer, scenes, { kind = 'ai', siblings = [], used = [], others = [] } = {}) {
+    const { validateGeneratedImage, assertCompletedReview } = require('../imageValidation');
+    const validate = validateImage || validateGeneratedImage;
+    const [scene] = scenes;
+    const sources = scene.storySources || [];
+    const topic = storyTopic({ story: storyOf(scene), sources, headline: scene.label });
+    const shot = { ...recheckShot({ shots: [], topic, headline: scene.label }, 0), location: 'a place the passages or the article name' };
+    const characters = storyCharacters(storyOf(scene), sources);
+    const passages = scenes.map((entry) => entry.passage || entry.caption || '');
+    const ask = async () => assertCompletedReview(await validate(buffer, {
+      title: scene.label,
+      subject: shot.subject,
+      slug: scene.visualKey,
+      reviewInstructions: STORY_IMAGE_INSTRUCTIONS,
+      reviewQuestion: storyImageQuestion(shot, {
+        kind,
+        passages,
+        headline: scene.label,
+        siblings: siblings.map((picture) => picture.subject || ''),
+        others: others.map((picture) => picture.subject || ''),
+        article: sources.map((source) => source.article || '').join(' '),
+        characters,
+      }),
+      reviewChecks: STORY_IMAGE_CHECKS,
+      passageCount: passages.length,
+      compareImages: [...siblings, ...others].map((picture) => picture.buffer),
+    }));
+    let raw;
+    try {
+      raw = await ask().catch(async () => { await wait(retryDelayMs); return ask(); });
+    } catch (err) {
+      return { ok: false, unavailable: true, correction: `review_unavailable: ${err.message}` };
+    }
+    const checks = { ...raw.checks };
+    if (raw.bestPassage === 0) checks.matches_passage = false;
+    if (mentionsGarbledText(`${raw.shows}. ${raw.issues.join('. ')}`)) checks.clean_lettering = false;
+    const rides = attractionsIn(raw.shows);
+    if (siblings.some((picture) => attractionsIn(`${picture.shows || ''}. ${picture.subject || ''}`).some((ride) => rides.includes(ride)))) checks.not_duplicate = false;
+    const review = settleReview({ ...raw, checks }, shot, { siblings, used, characters });
+    const fit = (entry) => overlap(raw.shows, entry.passage || entry.caption || '');
+    const best = scenes[raw.bestPassage - 1] || [...scenes].sort((a, b) => fit(b) - fit(a))[0];
+    return {
+      ok: review.acceptable === true && !review.issues.length && !failedChecks(checks).length,
+      scene: best,
+      checks: review.checks,
+      shows: String(review.shows || '').slice(0, 300),
+      correction: String(review.correction || review.issues.join('; ') || '').slice(0, 500),
+    };
+  }
+
+  /**
+   * Put each story's own image on one of the cards about to be made, the one it fits best.
+   * It is offered once per board. After it was shown or turned down, a redo makes a new picture.
+   * `ids` are the cards being made. Everything else on the board is kept and compared with.
+   * Returns finished cards, and why an image was turned down for the cards that still need one.
+   */
+  async function placeStoryImages(episode, topicScenes, items, ids, { briefs = storedBriefs(items) } = {}) {
+    const placed = new Map();
+    const turnedDown = new Map();
+    const making = new Set(ids);
+    const idOf = (scene) => stillKey(scene.segmentSlug, scene.imageIndex);
+    const stories = new Map();
+    for (const scene of topicScenes) {
+      if (!making.has(idOf(scene)) || !storyImageKind(scene.storyImageUrl, { photos: cfg.youtubeStoryPhotos })) continue;
+      const story = `${briefKeyOf(scene)}|${imageIdentity(scene.storyImageUrl)}`;
+      stories.set(story, [...(stories.get(story) || []), scene]);
+    }
+    const shown = new Set(items.filter((item) => item.story_image?.used).map((item) => imageIdentity(item.story_image.url)));
+    for (const scenes of stories.values()) {
+      const [scene] = scenes;
+      const url = scene.storyImageUrl;
+      const identity = imageIdentity(url);
+      const before = items.filter((item) => scenes.some((entry) => idOf(entry) === item.id));
+      if (shown.has(identity) || before.some((item) => item.story_image && imageIdentity(item.story_image.url) === identity)) continue;
+      const about = { url, article_url: scene.sourceUrl || '', title: scene.sourceTitle || '' };
+      const refuse = (reason) => {
+        console.warn(`[podcasts] Story image not used for ${scene.label}: ${reason}`);
+        for (const entry of scenes) turnedDown.set(idOf(entry), { ...about, used: false, reason });
+      };
+      try {
+        const kind = storyImageKind(url, { photos: cfg.youtubeStoryPhotos });
+        const fitted = await fitStoryImage(await downloadImage(url));
+        if (!fitted.ok) { refuse(fitted.reason); continue; }
+        const decoded = await inspectStillBuffer(fitted.buffer);
+        if (!decoded.ok) { refuse('The story image is blank or could not be read.'); continue; }
+        const kept = await describeKept(items.filter((item) => !making.has(item.id)), scene);
+        const pictures = episodePictures(scene, [...kept, ...placed.values()]);
+        const siblings = await loadSiblings(pictures.siblings);
+        const others = await loadClosest({ subject: scene.label }, pictures.used);
+        const reviewed = await reviewStoryImage(fitted.buffer, scenes, { kind, siblings, used: pictures.used, others });
+        // No verdict is not a refusal, so the image can still be offered next time.
+        if (reviewed.unavailable) { console.warn(`[podcasts] Story image for ${scene.label} could not be checked: ${reviewed.correction}`); continue; }
+        if (!reviewed.ok) { refuse(rejectionReason(reviewed)); continue; }
+        const target = reviewed.scene;
+        const previous = items.find((item) => item.id === idOf(target)) || {};
+        const mark = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 10);
+        const storagePath = `youtube-visuals/v6/episodes/${safeSlug(episode.id)}/${safeSlug(target.segmentSlug)}-${Number(target.imageIndex) || 0}-story-${mark}.png`;
+        const publicUrl = await saveVisual(fitted.buffer, storagePath);
+        if (!publicUrl) throw new Error('The story image could not be saved');
+        const picture = { subject: reviewed.shows.split(/(?<=[.!?])\s/)[0].slice(0, 200) || scene.label, shows: reviewed.shows, sameStory: true };
+        const brief = await briefForScene(target, { aiText, episode, briefs, used: [picture, ...sameStoryPictures(pictures.siblings), ...pictures.used] });
+        shown.add(identity);
+        placed.set(idOf(target), stillItemFromScene(target, {
+          brief,
+          shot: { subject: picture.subject, location: '', lighting: '' },
+          prompt: 'The image already on this story. Nothing was generated.',
+          attempts: previous.visual_brief?.story_key === brief.story_key ? previous.generation_attempts : [],
+          status: 'ready',
+          public_url: publicUrl,
+          storagePath,
+          source: 'story_image',
+          story_image: { ...about, used: true },
+          review_version: REVIEW_VERSION,
+          review_shows: reviewed.shows,
+        }));
+      } catch (err) {
+        // The story image is a saving, never a reason for a card to fail.
+        console.warn(`[podcasts] Story image unavailable for ${scene.label}: ${err.message}`);
+      }
+    }
+    return { placed, turnedDown };
+  }
+
+  /** Story images for cards chosen to be redone. See placeStoryImages. */
+  async function placeStoryImagesForReview(episode, ids) {
+    const { plan } = await resolvePlanForEpisode(episode);
+    const topicScenes = plan.scenes.filter((scene) => scene.kind === 'topic');
+    return placeStoryImages(episode, topicScenes, episode.outline_json?.youtube_stills?.items || [], ids);
   }
 
   /**
@@ -994,6 +1132,7 @@ function createVideoPipeline({
       review_version: Number(result.review_version) || 0,
       review_note: result.review_note || '',
       review_shows: result.review_shows || '',
+      story_image: result.story_image || null,
     };
   }
 
@@ -1099,10 +1238,20 @@ function createVideoPipeline({
     };
     const staying = topicScenes.map((scene) => prior.get(stillKey(scene.segmentSlug, scene.imageIndex)))
       .filter((item, i) => item?.public_url && keeps(item, topicScenes[i]));
+    const making = topicScenes.map((scene) => [stillKey(scene.segmentSlug, scene.imageIndex), scene])
+      .filter(([id, scene]) => !keeps(prior.get(id), scene) && !prior.get(id)?.rejection_note).map(([id]) => id);
+    const { placed, turnedDown } = await placeStoryImages(episode, topicScenes, [...prior.values()], making, { briefs });
+    staying.push(...placed.values());
+    for (const [id, record] of turnedDown) prior.set(id, { ...prior.get(id), story_image: record });
     const buffers = new Map();
     for (const scene of topicScenes) {
       const id = stillKey(scene.segmentSlug, scene.imageIndex);
       const previous = prior.get(id);
+      if (placed.has(id)) {
+        items.push(placed.get(id));
+        await progress();
+        continue;
+      }
       if (keeps(previous, scene)) {
         if (previous.status === 'failed') failedCount += 1;
         items.push({
@@ -1159,6 +1308,7 @@ function createVideoPipeline({
       shot: result.shot,
       prompt: result.prompt,
       attempts: [...history, ...(result.attempts || [])].slice(-12),
+      story_image: previous?.story_image || null,
     };
     const rejectionNote = note ?? (previous?.rejection_note || '');
     if (!result.ok || !decoded.ok) {
@@ -1247,7 +1397,9 @@ function createVideoPipeline({
     const [buffer, siblings] = [await downloadImage(item.public_url), await loadSiblings(pictures.siblings)];
     const others = await loadClosest(item.visual_shot || shot, pictures.used);
     const characters = storyCharacters(storyOf(scene), scene.storySources || []);
-    const reviewed = await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters });
+    const reviewed = item.source === 'story_image'
+      ? await reviewStoryImage(buffer, [scene], { kind: storyImageKind(item.story_image?.url, { photos: true }) || 'ai', siblings, used: pictures.used, others })
+      : await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters });
     if (reviewed.unavailable) throw new Error(reviewed.correction);
     return {
       status: reviewed.ok ? 'ready' : 'rejected',
@@ -1774,6 +1926,7 @@ function createVideoPipeline({
     prepareStillsBoard,
     regenerateStillForReview,
     recheckStillForReview,
+    placeStoryImagesForReview,
     buildScenePlanForEpisode,
     updatePublishedDescription,
   };

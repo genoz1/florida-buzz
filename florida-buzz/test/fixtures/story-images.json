@@ -1,0 +1,172 @@
+{
+ "note": "The site's own images for Dec 29 stories. Each answer is from an agent that judged the real picture blind with the reviewer's exact instructions on Dec 30 2026. No paid review was made.",
+ "stories": {
+  "after_hours": {
+   "match": "After Hours 2027",
+   "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/ai-article-4541686c055f7b8138afc15ba4e6619f.jpg",
+   "reuse": true,
+   "answer": {
+    "acceptable": true,
+    "relevanceAcceptable": true,
+    "shows": "A large, sweeping, wave-shaped canopy glowing bright blue against a dark night sky, recognizable as the TRON Lightcycle / Run canopy in Tomorrowland at Magic Kingdom. A coaster train of motorcycle-style vehicles with small, dark riders runs on an elevated track under the canopy.",
+    "bestPassage": 1,
+    "checks": {
+     "matches_story": true,
+     "matches_passage": true,
+     "shows_subject": true,
+     "right_place": true,
+     "true_to_article": true,
+     "not_duplicate": true,
+     "no_added_character": true,
+     "no_unknown_face": true,
+     "clean_lettering": true,
+     "no_invented_original": true,
+     "sharp_full_screen": true
+    },
+    "issues": [],
+    "correction": ""
+   }
+  },
+  "mobile_order": {
+   "match": "Mobile Orders",
+   "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/ai-article-c7af3da21230d61e09e1732f7bc46b27.jpg",
+   "reuse": true,
+   "answer": {
+    "acceptable": true,
+    "relevanceAcceptable": true,
+    "shows": "A hand holding up a phone with a blurred food-ordering menu of dish photos. It is above an outdoor cafe table with an iced drink. Diners sit on a white columned veranda at left. Across the water is a large white Victorian hotel with red roofs.",
+    "bestPassage": 1,
+    "checks": {
+     "matches_story": true,
+     "matches_passage": true,
+     "shows_subject": true,
+     "right_place": true,
+     "true_to_article": true,
+     "not_duplicate": true,
+     "no_added_character": true,
+     "no_unknown_face": true,
+     "clean_lettering": true,
+     "no_invented_original": true,
+     "sharp_full_screen": true
+    },
+    "issues": [],
+    "correction": ""
+   }
+  },
+  "cruise_display": {
+   "match": "Cruise Line Display",
+   "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/ai-article-3eeacf19534fc25685ce105e5e276dd1.jpg",
+   "reuse": false,
+   "reason": "makes up how the real thing",
+   "answer": {
+    "acceptable": false,
+    "relevanceAcceptable": true,
+    "shows": "A large cruise ship model with a black hull, red underside and two red funnels, behind glass on a curved, lit museum display. The setting is a spacious exhibit hall with polished floors, columns and a few visitors seen from behind.",
+    "bestPassage": 1,
+    "checks": {
+     "matches_story": true,
+     "matches_passage": true,
+     "shows_subject": true,
+     "right_place": true,
+     "true_to_article": true,
+     "not_duplicate": true,
+     "no_added_character": true,
+     "no_unknown_face": true,
+     "clean_lettering": true,
+     "no_invented_original": false,
+     "sharp_full_screen": true
+    },
+    "issues": [
+     "Shows the whole exhibit with an invented design that viewers would take for the real refreshed display"
+    ],
+    "correction": "Use a close view of a generic cruise ship model with a plain background."
+   }
+  },
+  "book": {
+   "match": "Joe Rohde",
+   "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/ai-article-1327e69e0190da42496f6d40c2e86301.jpg",
+   "reuse": false,
+   "reason": "garbled or made-up lettering",
+   "answer": {
+    "acceptable": false,
+    "relevanceAcceptable": true,
+    "shows": "A hardcover book standing on a small easel on top of three stacked copies. The author name is slightly malformed on the cover and scrambled differently on each spine. Around it are a carved giraffe and elephant, baskets and drums.",
+    "bestPassage": 1,
+    "checks": {
+     "matches_story": true,
+     "matches_passage": true,
+     "shows_subject": true,
+     "right_place": true,
+     "true_to_article": true,
+     "not_duplicate": true,
+     "no_added_character": true,
+     "no_unknown_face": true,
+     "clean_lettering": false,
+     "no_invented_original": false,
+     "sharp_full_screen": true
+    },
+    "issues": [
+     "The author name is garbled on the spines and looks malformed on the cover",
+     "The AI-made cover design would be taken for the real book"
+    ],
+    "correction": "Show the marketplace shop with no invented cover."
+   }
+  },
+  "harry_potter": {
+   "match": "Harry Potter",
+   "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/ai-article-4d0f747a962ad44f0d97fd80338d69bf.jpg",
+   "reuse": false,
+   "reason": "does not look like this story",
+   "answer": {
+    "acceptable": false,
+    "relevanceAcceptable": true,
+    "shows": "A cobblestone plaza in a Parisian-style street with an ornate dark green and gold Art Nouveau entrance. No film, screen or wizarding object is visible.",
+    "bestPassage": 0,
+    "checks": {
+     "matches_story": false,
+     "matches_passage": false,
+     "shows_subject": false,
+     "right_place": false,
+     "true_to_article": true,
+     "not_duplicate": true,
+     "no_added_character": true,
+     "no_unknown_face": true,
+     "clean_lettering": true,
+     "no_invented_original": true,
+     "sharp_full_screen": true
+    },
+    "issues": [
+     "Shows a Parisian-style plaza with nothing about Harry Potter films or watching them at home"
+    ],
+    "correction": "Show people watching a film at home."
+   }
+  }
+ },
+ "photo_of_a_face": {
+  "image_url": "https://tcrfirzjcjvfmiepgbjh.supabase.co/storage/v1/object/public/article-images/src-article-ceac473d366dc656593352b5fd252f77.jpg",
+  "match": "Simu Liu",
+  "answer": {
+   "acceptable": false,
+   "relevanceAcceptable": true,
+   "shows": "A close view of a dark-haired man in a gray sweater speaking into a handheld microphone. His face is large and clear, and no name is printed.",
+   "bestPassage": 0,
+   "checks": {
+    "matches_story": false,
+    "matches_passage": false,
+    "shows_subject": false,
+    "right_place": false,
+    "true_to_article": false,
+    "not_duplicate": true,
+    "no_added_character": true,
+    "no_unknown_face": false,
+    "clean_lettering": true,
+    "no_invented_original": true,
+    "sharp_full_screen": true
+   },
+   "issues": [
+    "A real person's clear face is the central subject, with no name printed in the picture"
+   ],
+   "correction": "Show the holiday stage."
+  }
+ }
+}

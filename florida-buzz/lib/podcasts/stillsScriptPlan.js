@@ -514,6 +514,7 @@ function planStillsFromScript({
         planLabel: label,
         sourceTitle: subject.title || '',
         sourceUrl: subject.source?.url || '',
+        storyImageUrl: subject.source?.image_url || '',
         passage,
         story,
         storyKey,

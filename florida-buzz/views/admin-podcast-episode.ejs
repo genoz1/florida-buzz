@@ -277,6 +277,7 @@
     </div>
     <p>
       After the podcast is published, story images are generated here first.
+      When a story already has a suitable picture on the site, one card uses it and is marked <strong>Story image</strong>.
       Check stills, then <strong>Approve selected</strong> or <strong>Regenerate selected</strong>.
       Direction can go in the shared box or on each card — card notes are used when the shared box is empty.
       The YouTube video is created <strong>only after every still is approved</strong>.
@@ -381,8 +382,13 @@
             <p style="margin:0 0 8px;font-size:13px;padding-left:<%= canSelect ? '88px' : '0' %>">
               <span class="status"><%= item.status %></span>
               · <%= item.label || item.id %>
-              <% if (item.source) { %> · <code><%= item.source %></code><% } %>
+              <% if (item.source && item.source !== 'story_image') { %> · <code><%= item.source %></code><% } %>
             </p>
+            <% if (item.source === 'story_image') { %>
+              <p class="still-story-image" style="margin:0 0 8px;font-size:13px;background:#e3f1ee;border-left:3px solid #0e3b43;padding:6px 8px"><strong>Story image.</strong> This is the picture already on the story<% if (item.story_image && item.story_image.article_url) { %>: <a href="<%= item.story_image.article_url %>" target="_blank" rel="noopener"><%= item.story_image.title || 'open the article' %></a><% } %>. Reject it to make a new one.</p>
+            <% } else if (item.story_image && item.story_image.used === false && item.story_image.reason) { %>
+              <p class="still-story-image-skipped" style="margin:0 0 8px;font-size:12px;color:#5a6a70">Story image not used: <%= item.story_image.reason %></p>
+            <% } %>
             <% if (item.segment_slug) { %>
               <p style="margin:0 0 8px;font-size:12px;color:#5a6a70">Segment <code><%= item.segment_slug %></code><% if (item.passage || item.caption) { %> · <%= String(item.passage || item.caption).slice(0, 180) %><% } %></p>
             <% } %>
@@ -402,7 +408,7 @@
               <p style="margin:6px 0 0;font-size:12px;color:#5a6a70">Reviewer saw: <%= item.review_shows %></p>
             <% } %>
             <% if (item.visual_shot && item.visual_shot.subject) { %>
-              <p class="still-shot" style="margin:8px 0 0;font-size:13px"><strong>Subject:</strong> <%= item.visual_shot.subject %> · <%= item.visual_shot.location %> · <%= item.visual_shot.lighting %></p>
+              <p class="still-shot" style="margin:8px 0 0;font-size:13px"><strong>Subject:</strong> <%= [item.visual_shot.subject, item.visual_shot.location, item.visual_shot.lighting].filter(Boolean).join(' · ') %></p>
             <% } %>
             <% if (item.visual_brief) { %>
               <details class="still-brief" style="margin-top:6px;font-size:12px;color:#4a5350">

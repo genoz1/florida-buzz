@@ -321,6 +321,8 @@ function buildScenePlan({
         visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: Number(still.imageIndex) || i }),
         segmentSlug: segment.slug,
         sourceTitle: still.sourceTitle || '',
+        sourceUrl: still.sourceUrl || '',
+        storyImageUrl: still.storyImageUrl || '',
       });
     });
   });
