@@ -285,6 +285,7 @@
       Board status: <span class="status"><%= stills.status || 'idle' %></span>
       · <%= stillsSummary.approved || 0 %>/<%= stillsSummary.total || 0 %> approved
       <% if (stillsSummary.ready) { %> · <%= stillsSummary.ready %> ready<% } %>
+      <% if (stillsSummary.rejected) { %> · <%= stillsSummary.rejected %> did not pass the check<% } %>
       <% if (stillsSummary.failed) { %> · <%= stillsSummary.failed %> failed<% } %>
       <% if (stillsSummary.regenerating) { %> · <%= stillsSummary.regenerating %> regenerating<% } %>
     </p>
@@ -302,8 +303,15 @@
     <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/prepare" style="display:inline">
       <input type="hidden" name="csrf" value="<%= csrf %>">
       <input type="hidden" name="force" value="true">
-      <button class="btn btn-secondary" type="submit">Force regenerate all stills</button>
+      <button class="btn btn-secondary" type="submit" onclick="return confirm('Make new pictures for every card, including approved ones?');">Force regenerate all stills</button>
     </form>
+    <% if (notice === 'stills-recheck-queued') { %><p class="notice">Checking older pictures now. Approved cards are not touched. Refresh this page in a minute or two to see the results.</p><% } %>
+    <% if (stillsSummary.unchecked) { %>
+    <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/recheck" style="display:inline">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <button class="btn btn-secondary" type="submit" id="recheckOlderStills">Check <%= stillsSummary.unchecked %> older picture<%= stillsSummary.unchecked === 1 ? '' : 's' %></button>
+    </form>
+    <% } %>
     <% if (stillsSummary.ready > 0 || stillsSummary.approved > 0) { %>
     <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/approve-all" style="display:inline" onsubmit="return confirm('Approve every usable still?');">
       <input type="hidden" name="csrf" value="<%= csrf %>">
@@ -352,6 +360,7 @@
           <input type="checkbox" id="stillSelectAll" <%= regenerableStills.length ? '' : 'disabled' %>>
           Select all
         </label>
+        <button class="btn btn-secondary" type="button" id="stillSelectFlagged">Select cards to redo</button>
         <span id="stillSelectedCount" style="font-size:14px;color:#4a5350">0 selected</span>
         <label class="bulk-note" style="font-size:13px">Shared direction for regenerate (optional)
           <textarea id="stillBulkSharedNote" form="bulk-regenerate-stills" name="note" rows="2" placeholder="e.g. Cooler daylight, no cars, lake-side angle — or type direction on each card"></textarea>
@@ -362,10 +371,10 @@
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:12px">
         <% stills.items.forEach(function (item) { %>
           <% const canSelect = item.status !== 'regenerating' && item.status !== 'generating'; %>
-          <article class="still-card" data-still-id="<%= item.id %>" data-has-image="<%= item.public_url ? '1' : '0' %>">
+          <article class="still-card" data-still-id="<%= item.id %>" data-has-image="<%= item.public_url ? '1' : '0' %>" data-status="<%= item.status %>">
             <% if (canSelect) { %>
             <label class="still-select">
-              <input type="checkbox" class="still-bulk-check" value="<%= item.id %>" data-has-image="<%= item.public_url ? '1' : '0' %>">
+              <input type="checkbox" class="still-bulk-check" value="<%= item.id %>" data-status="<%= item.status %>" data-has-image="<%= item.public_url && item.status !== 'rejected' ? '1' : '0' %>">
               Select
             </label>
             <% } %>
@@ -386,6 +395,12 @@
                 <%= item.status === 'regenerating' || item.status === 'generating' ? 'Generating…' : 'No image yet' %>
               </div>
             <% } %>
+            <% if (item.review_note) { %>
+              <p class="still-flag" style="margin:8px 0 0;font-size:13px;color:#8a3b12"><strong><%= item.status === 'rejected' ? 'Not ready:' : 'Note:' %></strong> <%= item.review_note %></p>
+            <% } %>
+            <% if (item.review_shows) { %>
+              <p style="margin:6px 0 0;font-size:12px;color:#5a6a70">Reviewer saw: <%= item.review_shows %></p>
+            <% } %>
             <% if (item.visual_shot && item.visual_shot.subject) { %>
               <p class="still-shot" style="margin:8px 0 0;font-size:13px"><strong>Subject:</strong> <%= item.visual_shot.subject %> · <%= item.visual_shot.location %> · <%= item.visual_shot.lighting %></p>
             <% } %>
@@ -399,6 +414,12 @@
                     <li style="margin-bottom:4px;overflow-wrap:anywhere"><code><%= attempt.outcome %></code> <%= attempt.subject %><% if (attempt.detail) { %> — <%= attempt.detail %><% } %><% if (attempt.request_id) { %> · <%= attempt.request_id %><% } %></li>
                   <% }) %>
                 </ol>
+                <% } %>
+                <% if ((item.visual_brief.dropped || []).length) { %>
+                <p style="margin:6px 0 2px">Subjects not used</p>
+                <ul style="margin:0;padding-left:18px">
+                  <% item.visual_brief.dropped.forEach(function (row) { %><li><%= row.subject %> — <%= row.reason %></li><% }) %>
+                </ul>
                 <% } %>
               </details>
             <% } %>
@@ -429,7 +450,7 @@
               <% if (item.public_url && item.status !== 'approved') { %>
               <form method="post" action="/admin/podcasts/episodes/<%= episode.id %>/youtube-stills/<%= encodeURIComponent(item.id) %>/approve" style="display:inline">
                 <input type="hidden" name="csrf" value="<%= csrf %>">
-                <button class="btn" type="submit">Approve</button>
+                <button class="btn" type="submit"><%= item.status === 'rejected' ? 'Approve anyway' : 'Approve' %></button>
               </form>
               <% } %>
               <% if (canSelect) { %>
@@ -486,7 +507,7 @@
         if (countEl) {
           countEl.textContent = selected.length
             ? selected.length + ' selected'
-              + (approvable.length !== selected.length ? ' (' + approvable.length + ' with images)' : '')
+              + (approvable.length !== selected.length ? ' (' + approvable.length + ' can be approved)' : '')
             : '0 selected';
         }
         regenBtn.disabled = selected.length === 0;
@@ -508,6 +529,15 @@
           syncBulkUi();
         }
       });
+      var selectFlagged = document.getElementById('stillSelectFlagged');
+      if (selectFlagged) {
+        selectFlagged.addEventListener('click', function () {
+          checks().forEach(function (el) {
+            el.checked = ['rejected', 'failed', 'pending'].indexOf(el.getAttribute('data-status')) >= 0;
+          });
+          syncBulkUi();
+        });
+      }
       regenForm.addEventListener('submit', function (e) {
         var selected = selectedChecks();
         if (!selected.length) {
@@ -531,7 +561,7 @@
           });
           if (!approvable.length) {
             e.preventDefault();
-            alert('Select at least one still that already has an image to approve.');
+            alert('Select at least one still that passed the picture check.');
             return;
           }
           clearDynamicFields(approveForm);

@@ -21,6 +21,19 @@ function cloneOutline(episode) {
     : {};
 }
 
+/** A redo that was cut off gives its card back: with the earlier picture, or as a failure. */
+function releaseInterrupted(items) {
+  return items.map((item) => (['regenerating', 'generating'].includes(item.status)
+    ? {
+      ...item,
+      status: item.public_url ? 'rejected' : 'failed',
+      ...(item.public_url
+        ? { review_note: 'The redo was interrupted, so the earlier picture was kept.' }
+        : { error: 'The redo was interrupted before a picture was made.' }),
+    }
+    : item));
+}
+
 async function recoverStuckPodcastWork(store, {
   showSlug,
   onYoutubeRecovered,
@@ -166,6 +179,16 @@ async function recoverStuckPodcastWork(store, {
       continue;
     }
 
+    // Older recoveries left single cards marked as regenerating, which blocks selecting them.
+    const stuck = (Array.isArray(board.items) ? board.items : []).some((item) => ['regenerating', 'generating'].includes(item.status));
+    if (stuck && board.status !== 'generating' && boardUpdatedMs && ageMs >= youtubeGeneratingStaleMs) {
+      const outline = cloneOutline(episode);
+      outline.youtube_stills = { ...board, items: releaseInterrupted(board.items), updated_at: now.toISOString() };
+      await store.updateEpisode(episode.id, { outline_json: outline });
+      recovered.youtubeGenerating += 1;
+      continue;
+    }
+
     // Stills generation died mid-flight — surface a clear failure for manual regen.
     if ((board.status === 'generating' || board.status === 'failed') && !board.youtube_url) {
       if (board.status === 'generating' && boardUpdatedMs && ageMs >= youtubeGeneratingStaleMs) {
@@ -174,6 +197,7 @@ async function recoverStuckPodcastWork(store, {
         const hasReady = items.some((item) => item.public_url);
         outline.youtube_stills = {
           ...board,
+          items: releaseInterrupted(items),
           status: hasReady ? 'ready_for_review' : 'failed',
           updated_at: now.toISOString(),
           last_error:

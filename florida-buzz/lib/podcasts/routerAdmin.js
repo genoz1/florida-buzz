@@ -770,6 +770,26 @@ function createAdminRouter({
   );
 
   router.post(
+    '/episodes/:id/youtube-stills/recheck',
+    handle(async (req, res) => {
+      const episode = await store.getEpisodeById(req.params.id);
+      if (!episode) return res.status(404).send('Episode not found');
+      if (!checkCsrf(episode.id, req.body.csrf)) return res.status(403).send('Expired or invalid form token');
+      if (!stillsReview) throw new Error('YouTube stills review is unavailable');
+      setImmediate(() => {
+        Promise.resolve()
+          .then(() => stillsReview.recheckOlderStills(episode))
+          .then(({ result }) => console.log(`[podcasts] Checked older stills for ${episode.id}: ${JSON.stringify(result)}`))
+          .catch((err) => console.error(`[podcasts] Checking older stills failed for ${episode.id}:`, err.message));
+      });
+      res.redirect(
+        303,
+        `/admin/podcasts/episodes/${episode.id}?notice=${encodeURIComponent('stills-recheck-queued')}#youtube-stills-review`
+      );
+    })
+  );
+
+  router.post(
     '/episodes/:id/youtube-stills/:stillId/approve',
     handle(async (req, res) => {
       const episode = await store.getEpisodeById(req.params.id);

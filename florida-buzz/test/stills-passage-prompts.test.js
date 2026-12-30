@@ -50,7 +50,7 @@ test('a story-3 Animal Kingdom evening safari passage cannot be planned as entra
   for (const still of story3) {
     const text = `${still.label} ${still.prompt} ${still.passage}`;
     assert.match(still.passage, /Animal Kingdom|safari|evening hours/i);
-    assert.match(still.prompt, /safari at Disney's Animal Kingdom/i);
+    assert.match(still.prompt, /safaris? at Disney's Animal Kingdom/i);
     assert.match(still.prompt, /evening|nighttime/i);
     assert.doesNotMatch(text, /turnstile|ticket entrance|entrance gates/i);
   }
@@ -86,7 +86,7 @@ test('a story-3 Animal Kingdom evening safari passage cannot be planned as entra
   const plannedTopic = topics.find((topic) => topic.slug === 'story-3');
   assert.ok(plannedTopic);
   assert.equal(plannedTopic.prompts.some((prompt) => /turnstile|ticket gates/i.test(prompt)), false);
-  assert.match(plannedTopic.prompts.join(' '), /safari at Disney's Animal Kingdom/i);
+  assert.match(plannedTopic.prompts.join(' '), /safaris? at Disney's Animal Kingdom/i);
 });
 
 test('premier pass and Christmas parade prompts ask for a plainer park scene', () => {

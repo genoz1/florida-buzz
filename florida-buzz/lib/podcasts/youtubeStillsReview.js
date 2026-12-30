@@ -10,6 +10,7 @@ const {
   buildSupportPack,
   isModerationKind,
 } = require('../imageApiErrors');
+const { REVIEW_VERSION } = require('./stillBriefs');
 const { planStillsFromScript, reconcileStillsBoardItems } = require('./stillsScriptPlan');
 
 function stillKey(segmentSlug, imageIndex) {
@@ -68,6 +69,28 @@ async function saveStillsBoard(store, episode, board) {
   return { episode: updated, board: next };
 }
 
+/** A picture passed by an earlier, looser reviewer and not yet approved by a person. */
+function needsRecheck(item) {
+  return item?.status === 'ready' && Boolean(item.public_url) && Number(item.review_version || 0) < REVIEW_VERSION;
+}
+
+/**
+ * Put finished cards onto the newest saved board. Cards not rebuilt yet keep their
+ * picture, and a card approved while the work was running stays approved.
+ */
+function mergeBuiltItems(latestItems, builtItems, startItems) {
+  const built = new Map(builtItems.map((item) => [item.id, item]));
+  const before = new Map(startItems.map((item) => [item.id, item]));
+  const merged = latestItems.map((item) => {
+    const next = built.get(item.id);
+    built.delete(item.id);
+    if (!next) return item;
+    const approvedMeanwhile = item.status === 'approved' && item.public_url && before.get(item.id)?.status !== 'approved';
+    return approvedMeanwhile ? item : next;
+  });
+  return [...merged, ...built.values()];
+}
+
 function allStillsApproved(board) {
   const items = board?.items || [];
   return items.length > 0 && items.every((item) => item.status === 'approved' && item.public_url);
@@ -88,7 +111,7 @@ function boardSummary(board) {
     const key = counts[item.status] != null ? item.status : 'pending';
     counts[key] += 1;
   }
-  return { total: items.length, ...counts, allApproved: allStillsApproved(board) };
+  return { total: items.length, ...counts, unchecked: items.filter(needsRecheck).length, allApproved: allStillsApproved(board) };
 }
 
 /**
@@ -148,7 +171,7 @@ function describeYoutubeProgress(episode, { now = Date.now() } = {}) {
   }
 
   if (status === 'generating' || summary.regenerating > 0) {
-    const doneItems = summary.approved + summary.ready + summary.failed;
+    const doneItems = summary.approved + summary.ready + summary.rejected + summary.failed;
     const denom = Math.max(summary.total, doneItems, 1);
     const base = Math.round((doneItems / denom) * 55);
     return {
@@ -186,12 +209,13 @@ function describeYoutubeProgress(episode, { now = Date.now() } = {}) {
   if (summary.total > 0 || status === 'ready_for_review') {
     const pct = summary.total ? Math.round((summary.approved / summary.total) * 70) : 10;
     return {
-      state: summary.failed ? 'uncertain' : 'ready',
+      state: summary.failed || summary.rejected ? 'uncertain' : 'ready',
       phase: 'ready_for_review',
       label: 'YouTube stills ready for review',
       detail:
         `${summary.approved}/${summary.total} approved`
         + (summary.ready ? ` · ${summary.ready} waiting` : '')
+        + (summary.rejected ? ` · ${summary.rejected} need a new picture` : '')
         + (summary.failed ? ` · ${summary.failed} failed` : '')
         + '. Approve every still before the video can be created.',
       percent: Math.max(15, pct),
@@ -296,6 +320,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       // Drop stills that are no longer in the finalized script before any image generation.
       await reconcileEpisodeStillsBoard(store, fresh, sources);
       fresh = await store.getEpisodeById(episode.id);
+      const startItems = getStillsBoard(fresh).items;
       const result = await videoPipeline.prepareStillsBoard(fresh, {
         force,
         existingBoard: getStillsBoard(fresh),
@@ -303,20 +328,26 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
           const latest = await store.getEpisodeById(episode.id);
           await saveStillsBoard(store, latest, {
             status: 'generating',
-            items: (items || []).map((item) => attachSupportPack(episode.id, item)),
+            items: mergeBuiltItems(getStillsBoard(latest).items, (items || []).map((item) => attachSupportPack(episode.id, item)), startItems),
             youtube_url: getStillsBoard(latest).youtube_url,
             last_error: failedCount
-              ? `${failedCount} still(s) failed so far — others still generating`
+              ? `${failedCount} still(s) without a passing picture so far — others still generating`
               : null,
           });
         },
       });
-      ({ board } = await saveStillsBoard(store, await store.getEpisodeById(episode.id), {
+      const latest = await store.getEpisodeById(episode.id);
+      const planned = new Set((result.items || []).map((item) => item.id));
+      ({ board } = await saveStillsBoard(store, latest, {
         status: 'ready_for_review',
-        items: (result.items || []).map((item) => attachSupportPack(episode.id, item)),
-        youtube_url: getStillsBoard(await store.getEpisodeById(episode.id)).youtube_url,
+        items: mergeBuiltItems(
+          getStillsBoard(latest).items.filter((item) => planned.has(item.id)),
+          (result.items || []).map((item) => attachSupportPack(episode.id, item)),
+          startItems
+        ),
+        youtube_url: getStillsBoard(latest).youtube_url,
         last_error: result.failedCount
-          ? `${result.failedCount} still(s) failed generation — reject/retry those before creating the video`
+          ? `${result.failedCount} still(s) have no passing picture — redo those before creating the video`
           : null,
       }));
       console.log(
@@ -366,10 +397,11 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
   }
 
   async function approveStill(episode, stillId) {
-    return approveStillsBulk(episode, [stillId]);
+    // Approving one card by hand is a decision about that picture, so it may overrule the reviewer.
+    return approveStillsBulk(episode, [stillId], { allowRejected: true });
   }
 
-  async function approveStillsBulk(episode, stillIds) {
+  async function approveStillsBulk(episode, stillIds, { allowRejected = false } = {}) {
     const ids = [
       ...new Set(
         (Array.isArray(stillIds) ? stillIds : [stillIds])
@@ -386,6 +418,9 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       if (!item.public_url || item.status === 'failed') {
         throw new Error(`Cannot approve "${item.label || stillId}" without an image — regenerate it first`);
       }
+      if (item.status === 'rejected' && !allowRejected) {
+        throw new Error(`"${item.label || stillId}" did not pass the picture check. Redo it, or approve it on its own card.`);
+      }
     }
     const items = board.items.map((item) => {
       if (!selected.has(item.id)) return item;
@@ -400,6 +435,9 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     const items = board.items.map((item) => {
       if (!item.public_url || item.status === 'failed') {
         throw new Error(`Cannot approve-all: "${item.label}" has no usable image`);
+      }
+      if (item.status === 'rejected') {
+        throw new Error(`Cannot approve-all: "${item.label}" did not pass the picture check. Redo it, or approve it on its own card.`);
       }
       return { ...item, status: 'approved' };
     });
@@ -437,6 +475,8 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
 
     const sharedDirection = String(note || '').trim().slice(0, 800);
     const perStillNotes = normalizeStillNotes(noteById);
+    // The page may have been open for a while. Work from what is saved now.
+    episode = (await store.getEpisodeById(episode.id)) || episode;
     const board = getStillsBoard(episode);
     // Empty note means "use the story title" — do NOT reuse a previous (often wrong) rejection_note.
     const directionFor = (item) =>
@@ -477,8 +517,9 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       } catch (err) {
         regenerated = {
           ...(boardItem || { id: stillId }),
-          status: 'failed',
+          status: boardItem?.public_url ? 'rejected' : 'failed',
           error: err.message,
+          review_note: boardItem?.public_url ? 'No new picture was made, so the earlier one was kept.' : '',
           public_url: boardItem?.public_url || null,
         };
       }
@@ -486,7 +527,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       const latest = getStillsBoard(await store.getEpisodeById(episode.id));
       // Only this still is replaced. Successful siblings keep their current image and status.
       working = latest.items.map((item) => (item.id === stillId ? { ...item, ...regenerated } : item));
-      if (regenerated.status === 'failed') lastError = regenerated.error || lastError;
+      if (['failed', 'rejected'].includes(regenerated.status)) lastError = regenerated.error || regenerated.review_note || lastError;
       const midStatus = working.every((item) => item.status === 'approved')
         ? 'approved'
         : working.some((item) => item.status === 'regenerating' || item.status === 'generating')
@@ -509,6 +550,57 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
       status: nextStatus,
       last_error: lastError,
     });
+  }
+
+  /**
+   * Run today's reviewer over pictures an older one passed. Makes no new pictures.
+   * Approved cards are never opened, and a card whose check cannot finish is left as it was.
+   */
+  const rechecking = new Set();
+  async function recheckOlderStills(episode) {
+    if (rechecking.has(episode.id)) throw new Error('Older pictures are already being checked');
+    rechecking.add(episode.id);
+    try {
+      return await runRecheck(episode);
+    } finally {
+      rechecking.delete(episode.id);
+    }
+  }
+
+  async function runRecheck(episode) {
+    if (!videoPipeline?.recheckStillForReview) throw new Error('Still checking is unavailable');
+    episode = (await store.getEpisodeById(episode.id)) || episode;
+    const before = getStillsBoard(episode);
+    if (['generating', 'building_video'].includes(before.status)) throw new Error('Wait for the current stills or video work to finish');
+    const result = { checked: 0, passed: 0, rejected: 0, unavailable: 0 };
+    let lastError = null;
+    for (const { id } of before.items.filter(needsRecheck)) {
+      const fresh = await store.getEpisodeById(episode.id);
+      const current = getStillsBoard(fresh).items.find((item) => item.id === id);
+      if (!needsRecheck(current)) continue;
+      let verdict;
+      try {
+        verdict = await videoPipeline.recheckStillForReview(fresh, id);
+      } catch (err) {
+        result.unavailable += 1;
+        lastError = err.message;
+        console.warn(`[podcasts] Older still ${id} could not be checked: ${err.message}`);
+        continue;
+      }
+      const latest = await store.getEpisodeById(episode.id);
+      const board = getStillsBoard(latest);
+      const same = (item) => item.id === id && item.status === 'ready' && item.public_url === current.public_url;
+      if (!board.items.some(same)) continue;
+      result.checked += 1;
+      result[verdict.status === 'ready' ? 'passed' : 'rejected'] += 1;
+      await saveStillsBoard(store, latest, { ...board, items: board.items.map((item) => (same(item) ? { ...item, ...verdict } : item)) });
+    }
+    const latest = await store.getEpisodeById(episode.id);
+    const saved = await saveStillsBoard(store, latest, {
+      ...getStillsBoard(latest),
+      last_error: result.unavailable ? `${result.unavailable} older picture(s) could not be checked and were left as they were: ${lastError}` : null,
+    });
+    return { ...saved, result };
   }
 
   async function createVideoFromApprovedStills(episode, { force = false } = {}) {
@@ -714,6 +806,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
     approveAllStills,
     rejectStill,
     rejectStillsBulk,
+    recheckOlderStills,
     createVideoFromApprovedStills,
     queueCreateVideo,
   };
@@ -722,6 +815,7 @@ function createYoutubeStillsReview({ store, cfg, videoPipeline }) {
 module.exports = {
   stillKey,
   getStillsBoard,
+  needsRecheck,
   allStillsApproved,
   boardSummary,
   describeYoutubeProgress,
