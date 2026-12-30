@@ -37,13 +37,14 @@ const reviewSchema = {
   additionalProperties: false,
 };
 
-/** Add named pass/fail checks, and what the reviewer saw, to the review format. */
+/** Add named pass/fail checks, what the reviewer saw, and how it compares with other pictures. */
 function schemaWithChecks(names) {
   if (!names.length) return reviewSchema;
   return {
     ...reviewSchema,
     properties: {
       shows: { type: 'string' },
+      comparison: { type: 'string' },
       checks: {
         type: 'object',
         properties: Object.fromEntries(names.map((name) => [name, { type: 'boolean' }])),
@@ -52,7 +53,7 @@ function schemaWithChecks(names) {
       },
       ...reviewSchema.properties,
     },
-    required: ['shows', 'checks', ...reviewSchema.required],
+    required: ['shows', 'comparison', 'checks', ...reviewSchema.required],
   };
 }
 

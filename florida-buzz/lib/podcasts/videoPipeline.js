@@ -32,11 +32,13 @@ const {
   STILL_REVIEW_INSTRUCTIONS,
   STILL_SIZE,
   STILL_STYLE,
+  arrangeShots,
   overlap,
   recheckShot,
   reviewQuestion,
   safeCorrection,
   safeShot,
+  shotCost,
   shotPrompt,
   shotsForStill,
   storyTopic,
@@ -44,6 +46,8 @@ const {
   writeDirectedShots,
   writeStoryBrief,
 } = require('./stillBriefs');
+const { withArticleText } = require('./stillArticles');
+const { closestPictures, repeatLevel, repeatsHeldPhone } = require('./stillRules');
 const { alignCaptions } = require('./captionAlignment');
 const {
   fitCoverFrame,
@@ -252,7 +256,7 @@ function storedBriefs(items = [], { anyVersion = false } = {}) {
   return briefs;
 }
 
-async function briefForScene(scene, { aiText, episode, briefs }) {
+async function briefForScene(scene, { aiText, episode, briefs, used = [] }) {
   const key = briefKeyOf(scene);
   const known = briefs?.get(key);
   if (usableBrief(known, scene, { anyVersion: briefs?.anyVersion }) && (known.origin !== 'fallback' || !aiText?.generateText || briefs.fresh?.has(key))) return known;
@@ -263,6 +267,7 @@ async function briefForScene(scene, { aiText, episode, briefs }) {
     storyKey: key,
     episodeTitle: episode?.title || '',
     passages: scene.briefPassages?.length ? scene.briefPassages : [scene.passage || storyOf(scene)],
+    used,
   });
   if (briefs) {
     briefs.set(key, brief);
@@ -379,15 +384,30 @@ function createVideoPipeline({
   }
 
   /** What the reviewer needs to judge one picture against its own part of the story. */
-  function reviewInputs(scene, shot, { headline = '', siblings = [] } = {}) {
+  function reviewInputs(scene, shot, { headline = '', siblings = [], others = [] } = {}) {
     return {
       question: reviewQuestion(shot, {
         headline: headline || scene.label,
         passage: scene.passage || scene.caption || '',
         siblings: siblings.map((sibling) => sibling.subject || ''),
+        others: others.map((other) => other.subject || ''),
         direction: shot.direction || '',
+        article: (scene.storySources || []).map((source) => source.article || '').join(' '),
       }),
-      context: { reviewChecks: REVIEW_CHECKS, compareImages: siblings.map((sibling) => sibling.buffer) },
+      context: { reviewChecks: REVIEW_CHECKS, compareImages: [...siblings, ...others].map((picture) => picture.buffer) },
+    };
+  }
+
+  /** The reviewer has let a second hand-held phone through before, so its own description decides. */
+  function withRepeatCheck(review, shot, { siblings = [], used = [] } = {}) {
+    if (!review?.checks || review.checks.not_duplicate === false || shot.direction || !repeatsHeldPhone(review.shows, [...siblings, ...used])) return review;
+    return {
+      ...review,
+      acceptable: false,
+      relevanceAcceptable: false,
+      issues: [...review.issues, REVIEW_CHECKS.not_duplicate],
+      correction: 'Show a different object or place instead of a hand holding a phone.',
+      checks: { ...review.checks, not_duplicate: false },
     };
   }
 
@@ -396,7 +416,7 @@ function createVideoPipeline({
     const validate = validateImage || validateGeneratedImage;
     const { question, context } = reviewInputs(scene, shot, about);
     try {
-      const review = assertCompletedReview(
+      const review = withRepeatCheck(assertCompletedReview(
         await validate(buffer, {
           title: scene.label,
           subject: shot.subject,
@@ -406,7 +426,7 @@ function createVideoPipeline({
           reviewQuestion: question,
           ...context,
         })
-      );
+      ), shot, about);
       const ok = review?.acceptable === true && Array.isArray(review.issues) && review.issues.length === 0;
       return {
         ok,
@@ -428,17 +448,31 @@ function createVideoPipeline({
     const loaded = [];
     for (const item of items) {
       if (!['ready', 'approved'].includes(item?.status) || !(item.buffer || item.public_url)) continue;
-      const subject = item.visual_shot?.subject || '';
-      if (item.buffer) { loaded.push({ subject, buffer: item.buffer }); continue; }
+      const picture = describePicture(item);
+      if (item.buffer) { loaded.push({ ...picture, buffer: item.buffer }); continue; }
       for (let attempt = 1; ; attempt += 1) {
         try {
-          loaded.push({ subject, buffer: await downloadImage(item.public_url) });
+          loaded.push({ ...picture, buffer: await downloadImage(item.public_url) });
           break;
         } catch (err) {
           if (/\((404|410)\)/.test(err.message)) break;
           if (attempt >= 3) throw new Error(`Could not open the other picture for this story to compare (${err.message})`);
           await wait(retryDelayMs * attempt);
         }
+      }
+    }
+    return loaded;
+  }
+
+  /** The closest pictures from other stories. One that cannot be opened is left out. */
+  async function loadClosest(shot, pictures) {
+    const loaded = [];
+    for (const picture of closestPictures(shot, pictures)) {
+      try {
+        picture.buffer = picture.buffer || await downloadImage(picture.public_url);
+        loaded.push(picture);
+      } catch (err) {
+        console.warn(`[podcasts] Could not open a picture from another story to compare: ${err.message}`);
       }
     }
     return loaded;
@@ -485,7 +519,7 @@ function createVideoPipeline({
           maxAttempts: 1,
           generate: (text) => generateImage(text, { quality: 'high', size }),
           validate: async (buffer, input) => {
-            seen = await validate(buffer, input);
+            seen = withRepeatCheck(await validate(buffer, input), shot, about);
             return seen;
           },
           store: async (buffer) => {
@@ -601,7 +635,8 @@ function createVideoPipeline({
    * Build one original story still from its visual brief.
    * A rejected shot gets one corrected retry, unless the subject itself was wrong.
    * A blocked or twice-rejected shot is dropped and the next distinct subject from
-   * the same story is tried. The last attempt is a tight view of a plain object.
+   * the same story is tried. The last attempt is a simple view of a plain object.
+   * `siblings` are the loaded pictures of this story, `used` those of the other stories.
    */
   async function buildVerifiedTopicStill(scene, {
     episode,
@@ -611,8 +646,9 @@ function createVideoPipeline({
     storagePath: storagePathOverride = null,
     brief: givenBrief = null,
     skip = [],
-    blocked = [],
+    blocked: blockedBefore = [],
     siblings = [],
+    used = [],
   } = {}) {
     const storagePath =
       storagePathOverride
@@ -623,10 +659,12 @@ function createVideoPipeline({
     const note = String(direction || '').trim();
     const index = Number(scene.shotIndex ?? scene.imageIndex) || 0;
     const passage = scene.passage || scene.caption || '';
-    const about = { headline: brief.headline || scene.label, siblings };
+    const about = { headline: brief.headline || scene.label, siblings, used };
+    const taken = [...siblings.map((picture) => ({ ...picture, sameStory: true })), ...used];
+    const blocked = [...blockedBefore];
     const isBlocked = (shot) => blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase());
 
-    let queue = shotsForStill(brief, index, { skip }).filter((shot) => !isBlocked(shot));
+    let queue = shotsForStill(brief, index, { skip, used: taken, blocked }).filter((shot) => !isBlocked(shot));
     if (note) {
       const directed = await writeDirectedShots({ aiText, direction: note, brief, story, sources, passage });
       queue = [...directed, ...queue.filter((shot) => !directed.some((d) => d.subject === shot.subject))];
@@ -639,7 +677,9 @@ function createVideoPipeline({
           const cached = await downloadImage(existing.public_url);
           const decoded = await inspectStillBuffer(cached);
           if (decoded.ok) {
-            const reviewed = forReview ? await reviewStillBuffer(cached, scene, queue[0], about) : { ok: true };
+            const reviewed = forReview
+              ? await reviewStillBuffer(cached, scene, queue[0], { ...about, others: await loadClosest(queue[0], used) })
+              : { ok: true };
             if (reviewed.ok) {
               console.log(`[podcasts] Reusing verified YouTube still ${storagePath}`);
               return { ok: true, buffer: cached, storagePath, source: 'cached', brief, shot: queue[0], prompt: shotPrompt(queue[0]), attempts: [], shows: reviewed.shows || '' };
@@ -667,23 +707,32 @@ function createVideoPipeline({
     let correction = '';
     let repeats = 0;
     let nearest = null;
+    let refused = 0;
     const misread = new Set();
     const usedShots = [];
-    // A wrong picture is the only failure so far, so a plain close view can still save the card.
+    const isRepeat = (s) => repeatLevel(s, taken) === 2;
+    // Only wrong or refused pictures so far, so a simple view of a plain object can still save the card.
     const lastChance = () => {
-      if (attempts.length !== MAX_STILL_ATTEMPTS - 1 || !attempts.every((a) => a.outcome === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE)) return null;
-      const plain = [...usedShots.filter((s) => !misread.has(s.subject)), ...queue].find((s) => !isBlocked(s) && !note);
+      if (attempts.length !== MAX_STILL_ATTEMPTS - 1 || note
+        || !attempts.every((a) => a.outcome === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE || isModerationKind(a.outcome))) return null;
+      const plain = [...usedShots.filter((s) => !misread.has(s.subject)), ...queue]
+        .find((s) => !isBlocked(s) && !isRepeat(s));
       return plain ? safeShot(plain) : null;
+    };
+    const askForMore = async () => {
+      askedForMore = true;
+      const more = await writeAlternateShots({ aiText, brief, story, sources, passage, blocked, used: taken, tried: [...tried, ...blockedBefore, ...skip] });
+      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !queue.some((q) => q.subject === candidate.subject)).map(({ passage: _part, ...candidate }) => candidate));
+      queue = arrangeShots(queue, { index: queue.some((s) => Number.isInteger(s.passage)) ? index : null, used: taken, blocked });
     };
 
     while (attempts.length < MAX_STILL_ATTEMPTS) {
       const plain = lastChance();
       if (plain) { shot = plain; correction = ''; repeats = 1; }
       if (!shot) {
-        if (!queue.length && !askedForMore) {
-          askedForMore = true;
-          const more = await writeAlternateShots({ aiText, brief, story, sources, passage, tried: [...tried, ...blocked, ...skip] });
-          queue.push(...more.filter((candidate) => !isBlocked(candidate)));
+        // Ask for new subjects when only repeats, screens or refused ones are left.
+        if (!askedForMore && (!queue.length || (!queue[0].direction && shotCost(queue[0], { used: taken, blocked }) >= 1) || refused >= 2)) {
+          await askForMore();
           if (!queue.length && !attempts.length) {
             queue.push(...shotsForStill(brief, index + 1).filter((candidate) => !isBlocked(candidate)));
           }
@@ -695,7 +744,7 @@ function createVideoPipeline({
         correction = '';
         repeats = 0;
       }
-      const result = await tryGenerateShot(scene, shot, { correction, size, about });
+      const result = await tryGenerateShot(scene, shot, { correction, size, about: { ...about, others: await loadClosest(shot, used) } });
       attempts.push({
         subject: shot.subject,
         location: shot.location,
@@ -730,16 +779,21 @@ function createVideoPipeline({
         // Never resend a blocked subject. Move to a different subject from the story.
         console.warn(`[podcasts] Still subject blocked for ${scene.label}: ${shot.subject} (${kind})`);
         const dropped = shot.subject;
-        queue = queue.filter((candidate) => overlap(candidate.subject, dropped) < 0.75);
+        blocked.push(dropped);
+        refused += 1;
+        queue = arrangeShots(
+          queue.filter((candidate) => candidate.direction || overlap(candidate.subject, dropped) < 0.75),
+          { index: queue.some((s) => Number.isInteger(s.passage)) ? index : null, used: taken, blocked }
+        );
         shot = null;
         continue;
       }
       if (kind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE) {
         const fix = safeCorrection(result.correction, brief.avoid);
         const missed = failedChecks(result.checks);
-        if (missed.includes('matches_story') || missed.includes('matches_passage')) misread.add(shot.subject);
         // The subject cannot be fixed by drawing it again when it tells the wrong story or repeats a picture.
         if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))) {
+          misread.add(shot.subject);
           shot = null;
           continue;
         }
@@ -847,18 +901,31 @@ function createVideoPipeline({
     };
   }
 
-  /** Pictures already used for the same story, built in this run or kept from before. */
-  function siblingItems(scene, built, planned = []) {
+  const describePicture = (item) => ({
+    subject: item.visual_shot?.subject || item.subject || item.label || '',
+    shows: item.review_shows || '',
+  });
+
+  /**
+   * Pictures already in the episode, built in this run or kept from before: the
+   * cards of this story, and what usable cards of the other stories show.
+   */
+  function episodePictures(scene, built, planned = []) {
     const id = stillKey(scene.segmentSlug, scene.imageIndex);
     const done = new Set(built.map((item) => item.id));
-    return [...built, ...planned.filter((item) => !done.has(item.id))]
-      .filter((item) => item.id !== id && item.segment_slug === scene.segmentSlug);
+    const all = [...built, ...planned.filter((item) => !done.has(item.id))].filter((item) => item.id !== id);
+    return {
+      siblings: all.filter((item) => item.segment_slug === scene.segmentSlug),
+      used: all.filter((item) => item.segment_slug !== scene.segmentSlug && ['ready', 'approved'].includes(item.status) && item.public_url)
+        .map((item) => ({ id: item.id, ...describePicture(item), public_url: item.public_url })),
+    };
   }
 
   async function listEpisodeSources(episode) {
-    return typeof store.listSources === 'function'
-      ? store.listSources(episode.id).catch(() => [])
+    const sources = typeof store.listSources === 'function'
+      ? await store.listSources(episode.id).catch(() => [])
       : [];
+    return withArticleText(supabase, sources);
   }
 
   function bumperSecondsFor(episode) {
@@ -952,8 +1019,8 @@ function createVideoPipeline({
       }
       let item;
       try {
-        const brief = await briefForScene(scene, { aiText, episode, briefs });
-        const others = siblingItems(scene, items, staying);
+        const { siblings: others, used } = episodePictures(scene, items, staying);
+        const brief = await briefForScene(scene, { aiText, episode, briefs, used });
         const skip = [
           ...others.map((other) => other.visual_shot?.subject).filter(Boolean),
           ...(previous?.visual_brief ? triedSubjects(previous) : []),
@@ -968,6 +1035,7 @@ function createVideoPipeline({
           skip,
           blocked,
           siblings: await loadSiblings(others.map((other) => ({ ...other, buffer: buffers.get(other.id) }))),
+          used: used.map((picture) => ({ ...picture, buffer: buffers.get(picture.id) })),
         });
         if (result.ok) buffers.set(id, result.buffer);
         item = await boardItemFromResult(scene, result, previous);
@@ -1075,8 +1143,10 @@ function createVideoPipeline({
     const topic = item.visual_brief?.topic
       || storyTopic({ story: storyOf(scene), sources: scene.storySources || [], headline });
     const shot = recheckShot({ ...(item.visual_brief || { shots: [] }), topic, headline }, Number(scene.shotIndex ?? scene.imageIndex) || 0);
-    const [buffer, siblings] = [await downloadImage(item.public_url), await loadSiblings(siblingItems(scene, items))];
-    const reviewed = await reviewStillBuffer(buffer, scene, shot, { headline, siblings });
+    const pictures = episodePictures(scene, items);
+    const [buffer, siblings] = [await downloadImage(item.public_url), await loadSiblings(pictures.siblings)];
+    const others = await loadClosest(item.visual_shot || shot, pictures.used);
+    const reviewed = await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used });
     if (reviewed.unavailable) throw new Error(reviewed.correction);
     return {
       status: reviewed.ok ? 'ready' : 'rejected',
@@ -1102,8 +1172,8 @@ function createVideoPipeline({
     const boardItems = episode.outline_json?.youtube_stills?.items || [];
     const previous = boardItems.find((item) => item.id === stillId) || null;
     const briefs = storedBriefs(boardItems);
-    const brief = await briefForScene(scene, { aiText, episode, briefs });
-    const siblings = siblingItems(scene, boardItems);
+    const { siblings, used } = episodePictures(scene, boardItems);
+    const brief = await briefForScene(scene, { aiText, episode, briefs, used });
     // A blank regenerate moves on to a subject this card has not shown yet.
     const skip = [
       ...triedSubjects(previous),
@@ -1125,6 +1195,7 @@ function createVideoPipeline({
       skip,
       blocked,
       siblings: await loadSiblings(siblings),
+      used,
     });
     return boardItemFromResult(scene, result, previous, note);
   }

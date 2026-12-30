@@ -223,6 +223,7 @@ function titleTopic(title, { people = [], summary = '', objectsIn = () => [] } =
 
 module.exports = {
   CHARACTER_RE,
+  GENERIC_WORDS,
   STOP,
   completeSubject,
   escapeRe,

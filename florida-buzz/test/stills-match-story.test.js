@@ -3,6 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Jimp } = require('jimp');
+const { articles } = require('./fixtures/podcast-articles.json');
+const liveRun = require('./fixtures/stills-live-run.json');
 const stories = require('./fixtures/podcast-stories.json');
 const { validateGeneratedImage } = require('../lib/imageValidation');
 const { createMemoryStore } = require('../lib/podcasts/memoryStore');
@@ -11,13 +13,21 @@ const { planStillsFromScript, reconcileStillsBoardItems } = require('../lib/podc
 const {
   REVIEW_CHECKS,
   REVIEW_VERSION,
+  STILL_REVIEW_INSTRUCTIONS,
+  STILL_STYLE,
   fallbackShots,
   mentionsAvoided,
   reviewQuestion,
   shotPrompt,
   shotsForStill,
+  writeAlternateShots,
   writeStoryBrief,
 } = require('../lib/podcasts/stillBriefs');
+const { plainArticleText, withArticleText } = require('../lib/podcasts/stillArticles');
+const {
+  closedLook, closestPictures, dependsOnText, layoutOf, quotedFact, repeatLevel, repeatsHeldPhone,
+  withoutCharacterWord, withoutInventedEra, withoutTextRequests,
+} = require('../lib/podcasts/stillRules');
 const { completeSubject, isVenueName, subjectProblem } = require('../lib/podcasts/stillSubjects');
 const { createVideoPipeline } = require('../lib/podcasts/videoPipeline');
 const { buildScenePlan } = require('../lib/podcasts/videoPlan');
@@ -292,18 +302,18 @@ test('any failed check rejects even when the overall answer says accept', async 
   assert.equal(sent.max_output_tokens, 2000);
 });
 
-test('a wrong-story or repeated picture moves to another subject, and a wrong place gets a close view', async () => {
+test('a wrong-story or repeated picture moves to another subject, and a wrong place gets a simple view', async () => {
   for (const failed of ['matches_story', 'matches_passage', 'not_duplicate']) {
     const s = await studio({ review: (n) => (n === 1 ? refuse(failed) : accept()) });
     const [card] = (await s.pipeline.prepareStillsBoard(await s.read(), { force: true })).items;
     assert.equal(card.status, 'ready');
     assert.deepEqual(card.generation_attempts[0].failed_checks, [failed]);
     assert.notEqual(card.generation_attempts[0].subject, card.generation_attempts[1].subject);
-    assert.doesNotMatch(card.generation_attempts[1].subject, /^close-up/);
+    assert.doesNotMatch(card.generation_attempts[1].subject, /^simple view/);
   }
   const s = await studio({ review: (n) => (n === 1 ? refuse('right_place') : accept()) });
   const [card] = (await s.pipeline.prepareStillsBoard(await s.read(), { force: true })).items;
-  assert.equal(card.generation_attempts[1].subject, `close-up of ${card.generation_attempts[0].subject}`);
+  assert.equal(card.generation_attempts[1].subject, `simple view of ${card.generation_attempts[0].subject}`);
 });
 
 test('when every attempt is rejected the closest try is shown as not ready, never as an empty or ready card', async () => {
@@ -470,4 +480,247 @@ test('correcting a wrong title keeps the approved picture on an existing board',
   assert.ok(items.every((item) => item.status === 'approved' && item.public_url === `u/${item.id}`));
   assert.match(items.find((item) => item.id === 'story-1-0').label, /After Hours/);
   assert.match(items.find((item) => item.id === 'story-6-0').label, /Joe Rohde/);
+});
+
+/** Dec 29 with the published article text, as production loads it. */
+const DEC29 = {
+  stories: stories.dec29.stories,
+  sources: stories.dec29.sources.map((source) => ({ ...source, article_text: articles[source.title]?.text })),
+};
+const recordedBrief = (payload) => {
+  const about = payload.sources.map((source) => source.title).join(' ');
+  const key = [[/After Hours/, 'story-1'], [/Mobile Orders/, 'story-2'], [/Redwood/, 'story-3'], [/Simu Liu/, 'story-4'], [/Cruise/, 'story-5'], [/Rohde/, 'story-6-0'], [/Superdry/, 'story-6-1']]
+    .find(([re]) => re.test(about))[1];
+  return liveRun.briefs[key];
+};
+/** The brief writer as it answered in the real run, plus plain alternatives when asked for more. */
+const recordedWriter = (asked = []) => ({
+  generateText: async (_system, user) => {
+    const payload = JSON.parse(user);
+    asked.push(payload);
+    const brief = recordedBrief(payload);
+    if (!payload.tried) return JSON.stringify({ ...brief, description: '' });
+    return JSON.stringify({
+      avoid: [],
+      shots: [
+        { passage: 0, subject: 'resort restaurant tray with a wrapped mobile order meal', location: 'Disney World Resort', lighting: 'indoor', prompt: 'A tray with one meal.', place: '', facts: '' },
+        { passage: 0, subject: 'smartphone beside a mobile order tray', location: 'Disney World Resort', lighting: 'indoor', prompt: 'A phone.', place: '', facts: '' },
+      ],
+    });
+  },
+});
+const finalOf = (id) => liveRun.cards.find((card) => card.id === id);
+
+test('the recorded subjects are reordered so no card repeats a layout, shows a phone, or needs a sixth attempt', async () => {
+  const asked = [];
+  // The image service refuses what it refused in the real run: subjects that ask for characters.
+  const refused = () => Object.assign(new Error('blocked'), { status: 400, code: 'moderation_blocked', type: 'image_generation_user_error' });
+  let s;
+  s = await studio({
+    episode: DEC29,
+    aiText: recordedWriter(asked),
+    generate: async () => {
+      if (/character/i.test(s.prompts[s.prompts.length - 1].split('\n').slice(0, 2).join(' '))) throw refused();
+      return photo();
+    },
+  });
+  const { items, failedCount } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.equal(items.length, 12);
+  assert.equal(failedCount, 0);
+  assert.equal(s.prompts.length, 12, 'no attempt is wasted on a refused subject');
+  const seen = [];
+  for (const item of items) {
+    const { subject } = item.visual_shot;
+    assert.equal(dependsOnText(subject), false, `${item.id}: ${subject}`);
+    assert.doesNotMatch(subject, /character|vintage|archival|knot and rough/i, item.id);
+    assert.ok(repeatLevel({ subject }, seen.map((row) => ({ ...row, sameStory: row.segment === item.segment_slug }))) < 2, `${item.id}: ${subject}`);
+    seen.push({ subject, segment: item.segment_slug });
+  }
+  // Every shot planned for this passage was a phone, so new subjects were requested before any picture was made.
+  assert.equal(items.find((item) => item.id === 'story-2-1').visual_shot.subject, 'resort restaurant tray with a wrapped mobile order meal');
+  const later = asked[asked.length - 1];
+  assert.ok(later.other_pictures.length >= 8, 'the writer is told what the episode already shows');
+});
+
+test('every card still finishes when the stricter reviewer turns down the first two pictures', async () => {
+  const counts = new Map();
+  const s = await studio({
+    episode: DEC29,
+    aiText: recordedWriter(),
+    review: (_n, input) => {
+      const card = input.slug;
+      counts.set(card, (counts.get(card) || 0) + 1);
+      if (counts.get(card) === 1) return refuse('true_to_article');
+      if (counts.get(card) === 2) return refuse('not_duplicate');
+      return accept();
+    },
+  });
+  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.deepEqual(items.map((item) => item.status), items.map(() => 'ready'));
+  assert.ok(items.every((item) => item.generation_attempts.length <= 5));
+});
+
+test('refused subjects lead to a different object, and the last attempt is still used', async () => {
+  const asked = [];
+  let n = 0;
+  const s = await studio({
+    episode: { stories: [DEC29.stories[2]], sources: DEC29.sources.filter((source) => /Redwood/.test(source.title)) },
+    aiText: {
+      generateText: async (_system, user) => {
+        const payload = JSON.parse(user);
+        asked.push(payload);
+        return JSON.stringify(payload.tried ? { shots: [] } : { ...liveRun.briefs['story-3'], description: '' });
+      },
+    },
+    generate: async () => {
+      n += 1;
+      if (n <= 4) throw Object.assign(new Error('blocked'), { status: 400, code: 'moderation_blocked', type: 'image_generation_user_error' });
+      return photo();
+    },
+  });
+  const [card] = (await s.pipeline.prepareStillsBoard(await s.read(), { force: true })).items;
+  assert.equal(card.status, 'ready');
+  const subjects = card.generation_attempts.map((attempt) => attempt.subject);
+  assert.equal(subjects.length, 5);
+  assert.equal(new Set(subjects).size, 5, 'a refused subject is never sent again');
+  assert.match(subjects[4], /^simple view of /);
+  assert.equal(asked.find((payload) => payload.tried).refused.length, 2);
+});
+
+test('a second hand holding a phone is rejected from the reviewer\'s own description, and good pictures are not', async () => {
+  const shows = (id) => finalOf(id).shows;
+  assert.equal(repeatsHeldPhone(shows('story-2-1'), [{ subject: 'x', shows: shows('story-2-0') }]), true);
+  assert.equal(repeatsHeldPhone(shows('story-2-0'), [{ subject: 'x', shows: shows('story-1-0') }]), false);
+  for (const card of liveRun.cards.filter((row) => row.verdict === 'matches')) {
+    const others = liveRun.cards.filter((row) => row !== card && row.verdict === 'matches');
+    assert.equal(repeatsHeldPhone(card.shows, others), false, card.id);
+  }
+  // Across stories, even when the reviewer answers that nothing repeats.
+  const phone = 'A hand holding a smartphone beside a counter.';
+  const s = await studio({
+    episode: { stories: DEC29.stories.slice(0, 2), sources: DEC29.sources },
+    review: (n) => (n === 1 || n === 3 ? accept(phone) : accept('A counter with bags.')),
+  });
+  const { items } = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.deepEqual(items[2].generation_attempts[0].failed_checks, ['not_duplicate']);
+  assert.notEqual(items[2].generation_attempts[1].subject, items[2].generation_attempts[0].subject);
+  assert.ok(items.every((item) => item.status === 'ready'));
+});
+
+test('the reviewer compares with the closest pictures of other stories, and an unreadable one never stops the work', async () => {
+  const others = [
+    { subject: 'large blue globe with ship routes', shows: '' },
+    { subject: 'cruise ship scale models in a glass display case', shows: '' },
+    { subject: 'candle choir on a stage', shows: '' },
+  ];
+  assert.deepEqual(closestPictures({ subject: 'white cruise ship models in a glass case' }, others).map((row) => row.subject), [others[1].subject]);
+  const asked = reviewQuestion({ subject: 'a', location: 'b' }, { siblings: ['same story'], others: ['other story'] });
+  assert.match(asked, /1 for this same story \(same story\)\n- 1 for other stories \(other story\)/);
+
+  const s = await studio({ episode: DEC29 });
+  const built = await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  await s.save({ status: 'ready_for_review', items: built.items });
+  s.files.delete(built.items[0].public_url);
+  const redone = await s.pipeline.regenerateStillForReview(await s.read(), 'story-5-0');
+  assert.equal(redone.status, 'ready');
+});
+
+test('layouts and repeats are judged by object and arrangement', () => {
+  assert.equal(layoutOf('hand holding a smartphone beside a pickup counter'), 'phone');
+  assert.equal(layoutOf('brochures under museum glass'), 'display case');
+  const used = [{ subject: 'cruise ship models in a glass display case', sameStory: true }];
+  assert.equal(repeatLevel({ subject: 'cruise ship brochures under museum glass' }, used), 2);
+  assert.equal(repeatLevel({ subject: 'cruise destination globe' }, used), 0);
+  const models = { subject: 'small cruise ship model beside a modern cruise ship model', story: 'Disney Cruise Line exhibit' };
+  assert.equal(repeatLevel(models, used), 1, 'the same object counts without the same case');
+  assert.equal(repeatLevel({ ...models, subject: 'cruise line timeline with ship photographs' }, used), 0);
+  assert.equal(repeatLevel(models, [{ ...used[0], sameStory: false }]), 0);
+  assert.equal(repeatLevel({ subject: 'redwood carvings in a glass display case' }, [{ ...used[0], sameStory: false }]), 0);
+});
+
+test('subjects never ask for characters, readable words, tight crops or an invented age', async () => {
+  assert.equal(withoutCharacterWord('painted salvaged redwood character sculpture'), 'painted salvaged redwood sculpture');
+  assert.equal(withoutCharacterWord('Show no character imagery.'), 'Show no character imagery.');
+  assert.equal(withoutTextRequests('A clear board. The screen should show generic blocks and times only, with no readable text.'), 'A clear board.');
+  assert.equal(withoutTextRequests('A counter with bags. No readable text or prices.'), 'A counter with bags. No readable text or prices.');
+  assert.equal(withoutInventedEra('a vintage cruise brochure from the 1930s'), 'a cruise brochure');
+  assert.equal(withoutInventedEra('a vintage cruise brochure', 'The vintage posters returned.'), 'a vintage cruise brochure');
+
+  for (const still of planOf(DEC29)) {
+    const brief = await writeStoryBrief({ aiText: recordedWriter(), story: still.story, sources: still.storySources, storyKey: 'k', passages: still.briefPassages });
+    for (const shot of brief.shots) {
+      const prompt = shotPrompt(shot).replace(STILL_STYLE, '');
+      assert.doesNotMatch(`${shot.subject} ${shot.story}`, /character|vintage|archival|historic|close-up/i);
+      assert.doesNotMatch(prompt, /times only|extreme|vintage|turn-of-the-century/i);
+    }
+  }
+});
+
+test('the article supplies the look of a story, word for word, and is never made up', async () => {
+  const still = planOf(DEC29).find((entry) => cardOf(entry) === 'story-5-1');
+  assert.match(still.storySources[0].article, /original vessels, the Disney Magic and Disney Wonder/);
+  const article = still.storySources[0].article;
+  const shot = (facts) => ({ passage: 1, subject: 'cruise ship photographs on a gallery wall', location: 'Walt Disney Presents', lighting: 'indoor', prompt: 'Framed photographs.', place: '', facts });
+  const write = async (facts, sources = still.storySources) => (await writeStoryBrief({
+    aiText: { generateText: async () => JSON.stringify({ headline: 'Cruise Display Returns', description: '', topic: 'cruise display', avoid: [], shots: [shot(facts), { ...shot(facts), passage: 0, subject: 'cruise ship models in a glass case' }] }) },
+    story: still.story, sources, storyKey: 'k', passages: still.briefPassages,
+  })).shots[0].facts;
+  assert.equal(await write('aboard the newer Wish-class ships'), 'aboard the newer Wish-class ships');
+  const replaced = await write('1930s ocean liners with navy hulls');
+  assert.ok(replaced && article.includes(replaced), replaced);
+  assert.equal(await write('1930s ocean liners', [{ title: still.sourceTitle, summary: '' }]), undefined);
+  assert.equal(quotedFact('priced at $34.99 at the park', articles[Object.keys(articles).find((t) => /Rohde/.test(t))].text), '');
+
+  const s = await studio({ episode: { stories: [DEC29.stories[4]], sources: DEC29.sources } });
+  await s.pipeline.prepareStillsBoard(await s.read(), { force: true });
+  assert.match(s.reviews[0].reviewQuestion, /From the news article behind this story: ".*original vessels/);
+  assert.ok(s.prompts.every((prompt) => /True details from the news article: .*original vessels|present-day/.test(prompt)));
+});
+
+test('article text is loaded by its link, cleaned, and optional', async () => {
+  assert.equal(plainArticleText('<p>Ships &amp; more&#8217;s</p><script>x()</script> Join the Buzz What next?'), 'Ships & more’s');
+  const source = { source_kind: 'article', title: 'A', url: 'https://thefloridabuzz.com/article/a-story' };
+  const buzz = { source_kind: 'buzz_board', title: 'Q?', url: 'https://thefloridabuzz.com/buzz/q' };
+  let asked;
+  const db = (result) => ({ from: () => ({ select: () => ({ in: async (_column, slugs) => { asked = slugs; return result; } }) }) });
+  const loaded = await withArticleText(db({ data: [{ slug: 'a-story', body_html: '<p>Body</p>' }] }), [source, buzz]);
+  assert.deepEqual(asked, ['a-story']);
+  assert.equal(loaded[0].article_text, 'Body');
+  assert.deepEqual(loaded[1], buzz);
+  assert.deepEqual(await withArticleText(db({ error: { message: 'offline' } }), [source]), [source]);
+  assert.deepEqual(await withArticleText(null, [source]), [source]);
+});
+
+test('closed and empty places are described by what a camera can see', () => {
+  const shop = closedLook('closed clothing storefront');
+  for (const detail of [/lights are off/, /doors are shut/, /shelves are bare/, /blank sheet of white paper/]) assert.match(shop, detail);
+  assert.match(closedLook('closed resort restaurant'), /Chairs are stacked/);
+  assert.match(closedLook('closed ride entrance'), /gate or barrier/);
+  assert.equal(closedLook('empty Candlelight Processional stage after the performance'), '');
+  assert.equal(closedLook('enclosed glass display case'), '');
+});
+
+test('nothing the prompts ask for is something the reviewer must reject', () => {
+  for (const episode of [stories.dec25, stories.dec29, DEC29]) {
+    for (const still of planOf(episode)) {
+      for (const shot of fallbackShots({ story: still.story, sources: still.storySources, headline: still.label, passages: still.briefPassages })) {
+        assert.equal(dependsOnText(shot.subject), false, shot.subject);
+        assert.equal(withoutTextRequests(shot.prompt), shot.prompt);
+        assert.doesNotMatch(shot.subject, /\bcharacters?\b/i);
+      }
+    }
+  }
+  for (const rule of [/bulb that sticks out below a ship's bow/, /blank sheet of paper .* is not readable text/, /recognizable fictional character/, /whole finished item/, /hand holding a phone repeats/, /History means the period the article describes/]) {
+    assert.match(STILL_REVIEW_INSTRUCTIONS, rule);
+  }
+});
+
+test('new subjects requested after a refusal say what was refused and leave out screens', async () => {
+  const asked = [];
+  const shots = await writeAlternateShots({
+    aiText: recordedWriter(asked), brief: { topic: 'resort mobile order pickup', shots: [] },
+    story: DEC29.stories[1], sources: [{ title: 'Mobile Orders' }], tried: ['a'], blocked: ['b'], used: [{ subject: 'c' }],
+  });
+  assert.deepEqual([asked[0].refused, asked[0].other_pictures], [['b'], ['c']]);
+  assert.ok(shots.length && shots.every((shot) => !dependsOnText(shot.subject)));
 });

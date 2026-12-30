@@ -9,6 +9,7 @@
 const crypto = require('crypto');
 const { parseMarkedSegments, plainSpeech } = require('./videoPlan');
 const { splitSpeech, wordsOf, endsSentence } = require('./speechSplit');
+const { articleTextOf } = require('./stillArticles');
 
 function clipHeadline(value, maxWords = 6) {
   const words = String(value || '')
@@ -485,7 +486,11 @@ function planStillsFromScript({
       const subjectIndex = subjectAt(imageIndex);
       const subject = subjects[subjectIndex];
       const subjectSources = subject.source
-        ? [{ title: subject.source.title, summary: String(subject.source.summary || '').slice(0, 500) }]
+        ? [{
+          title: subject.source.title,
+          summary: String(subject.source.summary || '').slice(0, 500),
+          ...(articleTextOf(subject.source) ? { article: articleTextOf(subject.source) } : {}),
+        }]
         : [];
       const story = subjects.length > 1 ? portions.filter((_, i) => subjectAt(i) === subjectIndex).join(' ') : speech;
       const label = subjects.length > 1 ? fallbackHeadline({ story, sources: subjectSources }) : headline;

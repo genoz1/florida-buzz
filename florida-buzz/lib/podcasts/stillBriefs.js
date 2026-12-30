@@ -22,10 +22,24 @@ const {
   tokens,
   venueLooks,
 } = require('./stillSubjects');
+const {
+  FIGURE,
+  closedLook,
+  dependsOnText,
+  isDetail,
+  lookFromArticle,
+  mentionsEra,
+  quotedFact,
+  repeatLevel,
+  withoutCharacterWord,
+  withoutInventedEra,
+  withoutTextRequests,
+  withoutTightCrop,
+} = require('./stillRules');
 
-const BRIEF_VERSION = 2;
+const BRIEF_VERSION = 3;
 // Pictures accepted by an earlier reviewer can be checked again.
-const REVIEW_VERSION = 2;
+const REVIEW_VERSION = 3;
 const STILL_SIZE = '1536x864';
 const MAX_SHOTS = 6;
 
@@ -38,10 +52,11 @@ const LIGHTING = {
 
 const STILL_STYLE = [
   'Photorealistic editorial travel photograph that looks like a real camera photo.',
-  'Wide 16:9 composition with the subject clearly visible and centered, with room around the edges.',
+  'Wide 16:9 composition with the whole subject clearly visible, complete and uncropped, at its normal real-life size, with room around the edges.',
   'Show only this one subject in its own real setting. Do not combine different locations.',
   'Any visitors are small, anonymous, and in the background. No posed people, crowds, costumes, or characters.',
-  'Never invent a building, sign, or landmark. When the real place is hard to show exactly, frame closely on the subject and keep the background softly out of focus.',
+  'Never invent a building, sign, or landmark. When the real place is hard to show exactly, keep the whole subject in front and the background softly out of focus.',
+  'Food, products, ships and packaging have plain ordinary shapes and blank surfaces with no emblems.',
   'No captions, readable signs, logos, watermarks, or borders.',
 ].join(' ');
 
@@ -126,8 +141,10 @@ function locationFor(text) {
 }
 
 function storyEvidence(story, sources = []) {
-  return [story, ...sources.map((s) => `${s.title || ''} ${s.summary || ''}`)].join(' ');
+  return [story, ...sources.map((s) => `${s.title || ''} ${s.summary || ''} ${s.article || ''}`)].join(' ');
 }
+
+const withoutArticles = (sources) => sources.map(({ article, ...source }) => source);
 
 function isGrounded(text, evidence) {
   const hay = new Set(tokens(evidence));
@@ -263,7 +280,7 @@ function fallbackHeadline({ story = '', sources = [] } = {}) {
   return park === 'Disney World Resort' ? 'Disney World Update' : `${park} Update`;
 }
 
-function makeShot({ subject, location, lighting, prompt, place = '', passage = null, story = '' }) {
+function makeShot({ subject, location, lighting, prompt, place = '', passage = null, story = '', facts = '' }) {
   const subj = clean(normalizeDestination(subject), 180).replace(/[.\s]+$/, '');
   const loc = clean(normalizeDestination(location || 'Disney World Resort'), 100).replace(/[.\s]+$/, '');
   const body = clean(normalizeDestination(prompt || ''), 420);
@@ -273,9 +290,10 @@ function makeShot({ subject, location, lighting, prompt, place = '', passage = n
     lighting: normalizeLighting(lighting, `${subj} ${body}`),
     prompt: body || `A clear, realistic view of ${subj}.`,
   };
-  const looks = venueLooks(`${loc} ${subj}`) || clean(normalizeDestination(place), 220);
+  const looks = venueLooks(`${loc} ${subj}`) || clean(normalizeDestination(place), 220).replace(/[.\s]+$/, '');
   if (looks) shot.place = looks;
   if (story) shot.story = story;
+  if (facts) shot.facts = clean(facts, 220).replace(/[.\s]+$/, '');
   if (Number.isInteger(passage)) shot.passage = passage;
   return shot;
 }
@@ -297,7 +315,8 @@ function storyTopic({ story = '', sources = [], headline = '', avoid = [] } = {}
   const people = [...avoid, ...likelyPeople(storyEvidence(story, sources))];
   for (const source of [...sources, { title: headline }]) {
     const topic = titleTopic(source?.title, { people, summary: source?.summary, objectsIn: objectPhrases });
-    if (topic && topic.length <= 70 && !mentionsAvoided(topic, people) && !subjectProblem(topic)) return topic;
+    const plain = withoutCharacterWord(topic);
+    if (plain && plain.length <= 70 && !mentionsAvoided(plain, people) && !subjectProblem(plain)) return plain;
   }
   return '';
 }
@@ -330,7 +349,7 @@ const STORY_PICTURES = [
     test: ({ title }) => /\bmobile[- ]order/i.test(title),
     shots: () => [
       { subject: 'paper takeout bags and covered drinks on a mobile order pickup counter', lighting: 'indoor' },
-      { subject: 'hand holding a smartphone to place a mobile order in the app', lighting: 'indoor' },
+      { subject: 'prepared meal trays under warm lights at a resort restaurant kitchen window, mobile order meals', lighting: 'indoor' },
     ],
   },
   {
@@ -369,7 +388,15 @@ const STORY_PICTURES = [
   {
     when: /\bclos(?:ed|ure|ing)\b/i,
     test: ({ topic }) => /\b(store|shop|restaurant|lounge|cafe|café)$/i.test(topic),
-    shots: ({ topic }) => [{ subject: `closed ${topic.replace(/ (store|shop)$/i, '')} storefront with dark windows and nearly empty shelves`, lighting: 'daylight' }],
+    shots: ({ topic }) => {
+      const name = topic.replace(/ (store|shop)$/i, '');
+      return [
+        { subject: `closed ${name} storefront with shut glass doors and dark windows`, lighting: 'daylight' },
+        /\b(store|shop)$/i.test(topic)
+          ? { subject: `bare racks and empty shelves inside the closed ${name} shop`, lighting: 'indoor' }
+          : { subject: `chairs stacked on tables inside the closed ${name}`, lighting: 'indoor' },
+      ];
+    },
   },
   {
     when: /\bparade\b/i,
@@ -400,7 +427,7 @@ const STORY_PICTURES = [
     test: ({ title }) => /\b(lightning lane|premier pass)\b/i.test(title),
     shots: ({ parks }) => [
       { subject: 'Lightning Lane queue entrance beside a standby line', location: parks[0], lighting: 'daylight' },
-      { subject: 'hand holding a smartphone near a Lightning Lane entrance', location: parks[1] || parks[0], lighting: 'daylight' },
+      { subject: 'touch point posts with round glowing readers at a Lightning Lane entrance', location: parks[1] || parks[0], lighting: 'daylight' },
     ],
   },
   {
@@ -430,20 +457,22 @@ const STORY_PICTURES = [
 
 /** Deterministic shots used when the brief writer is unavailable or returns too few. */
 function fallbackShots({ story = '', sources = [], headline = '', avoid = [], topic: givenTopic = '', passages = [] } = {}) {
-  const evidence = storyEvidence(story, sources);
+  const people = likelyPeople(storyEvidence(story, sources));
+  const article = sources.map((s) => s.article || s.summary || '').join(' ');
+  // An article mentions other places and shops in passing, so subjects come from the story and summary.
+  const evidence = storyEvidence(story, withoutArticles(sources));
   const sourceText = sources.map((s) => `${s.title}. ${s.summary || ''}`).join('. ');
   const summaryText = sources.map((s) => s.summary || '').join(' ');
   const storyLocation = locationFor(story);
   const location = storyLocation !== 'Disney World Resort' ? storyLocation : locationFor(sourceText);
   const lighting = lightingFor(`${sourceText} ${String(story).slice(0, 500)}`);
-  const people = likelyPeople(evidence);
   const blocked = [...avoid, ...people];
   const topic = givenTopic || storyTopic({ story, sources, headline, avoid });
   const title = sources[0]?.title || headline || '';
   const candidates = [];
   const planned = new Set();
   const push = (subject, loc = location, options = {}) => {
-    const cleaned = stripAvoided(subject, blocked);
+    const cleaned = withoutCharacterWord(stripAvoided(subject, blocked));
     if (!cleaned || cleaned.length < 4 || mentionsAvoided(cleaned, blocked)) return;
     if (!isVenueName(cleaned) && !options.planned && PERSON_CUE.test(cleaned)) return;
     const full = options.planned ? cleaned : completeSubject(cleaned, topic, evidence);
@@ -455,6 +484,7 @@ function fallbackShots({ story = '', sources = [], headline = '', avoid = [], to
       lighting: options.lighting || (lightingFor(full) === 'indoor' ? 'indoor' : lighting),
       prompt: `A clear, realistic photograph of ${full}${where}.`,
       story: topic,
+      facts: lookFromArticle(article, `${full} ${topic}`, (text) => !mentionsAvoided(text, blocked)),
     }));
     if (options.planned) planned.add(candidates[candidates.length - 1]);
   };
@@ -547,6 +577,11 @@ function shotPrompt(shot, { correction = '' } = {}) {
   const lines = [`Subject: ${shot.subject}${where}.`];
   if (shot.story) lines.push(`This photo illustrates a Disney World news story about: ${shot.story}.`);
   lines.push(shot.prompt);
+  if (shot.facts) lines.push(`True details from the news article: ${shot.facts}.`);
+  const closed = closedLook(shot.subject);
+  if (closed) lines.push(closed);
+  if (FIGURE.test(shot.subject)) lines.push('Each piece is a whole finished work with a clear shape, not a rough block, and an original design not based on any film, show or brand.');
+  if (!mentionsEra(`${shot.subject} ${shot.prompt} ${shot.facts || ''}`)) lines.push('Everything looks present-day and in good condition, not antique or aged.');
   if (shot.place) lines.push(`What the real place looks like: ${shot.place}.`);
   lines.push(LIGHTING[shot.lighting] || LIGHTING.daylight);
   if (correction) lines.push(`Fix this from the previous attempt: ${clean(correction, 300)}`);
@@ -558,15 +593,17 @@ function shotPrompt(shot, { correction = '' } = {}) {
 const REVIEW_CHECKS = {
   matches_story: 'The picture does not look like this story.',
   matches_passage: 'The picture does not show what the host is talking about in this part.',
-  shows_subject: 'The required subject is missing or unclear.',
+  shows_subject: 'The required subject is missing, unclear or cut off.',
   right_place: 'The picture shows the wrong place or an invented building.',
-  not_duplicate: 'The picture looks too much like the other picture for this story.',
+  true_to_article: 'The picture does not fit the article, such as the wrong era or condition.',
+  not_duplicate: 'The picture looks too much like another picture in this episode.',
 };
 
-function reviewQuestion(shot, { headline = '', passage = '', siblings = [], direction = '' } = {}) {
+function reviewQuestion(shot, { headline = '', passage = '', siblings = [], others = [], direction = '', article = '' } = {}) {
   const lines = [];
   if (headline) lines.push(`Story headline: ${clean(headline, 160)}`);
   if (passage) lines.push(`What the host says while this picture is on screen: "${clean(passage, 1800)}"`);
+  if (article) lines.push(`From the news article behind this story: "${clean(article, 1800)}"`);
   lines.push(shot.anySubject
     ? `Required subject: any place or object from that passage that clearly represents "${shot.subject}"`
     : `Required subject: ${shot.subject}`);
@@ -575,23 +612,32 @@ function reviewQuestion(shot, { headline = '', passage = '', siblings = [], dire
   if (shot.lighting) lines.push(`Intended lighting: ${shot.lighting}`);
   if (shot.prompt) lines.push(`Shot description: ${shot.prompt}`);
   if (direction) lines.push(`The editor asked for: ${clean(direction, 500)}. Treat that as what the story needs here.`);
-  lines.push(siblings.length
-    ? `The first image is the one to review. The ${siblings.length === 1 ? 'second image is' : 'other images are'} already used for this same story${siblings.some(Boolean) ? ` (${siblings.filter(Boolean).join('; ')})` : ''}.`
-    : 'There is no other picture for this story yet, so not_duplicate is true.');
+  if (siblings.length || others.length) {
+    const named = (list) => (list.some(Boolean) ? ` (${list.filter(Boolean).join('; ')})` : '');
+    lines.push('The first image is the one to review. The images after it are already used in this episode, in this order:');
+    if (siblings.length) lines.push(`- ${siblings.length} for this same story${named(siblings)}`);
+    if (others.length) lines.push(`- ${others.length} for other stories${named(others)}`);
+  } else {
+    lines.push('There is no other picture to compare, so not_duplicate is true and comparison is empty.');
+  }
   lines.push('Does this image clearly and believably show the required subject in a plausible version of that location, and would a viewer hearing the passage see why this picture is on screen?');
   return lines.join('\n');
 }
 
 const STILL_REVIEW_INSTRUCTIONS = `You check AI-generated photographs before they appear in a Disney World news podcast video. The viewer sees the picture while the host speaks the passage.
-First fill in "shows": name what the image actually shows, including any park, land, building, vehicle or object you recognize. Describe only what is visible. Do not assume it matches the request.
-Then judge each check against what you wrote in "shows".
-- matches_story: a viewer reading the headline would accept this as a picture of that story. False when a word was read the wrong way, such as spaceships for a cruise ship story, or when it is generic scenery that could go with any story.
+First fill in "shows": name what the image actually shows, starting with its main object and how it is held, displayed or arranged. Include any park, land, building, vehicle or object you recognize, and any clear sign of age or condition. Describe only what is visible. Do not assume it matches the request.
+Then fill in "comparison": for each other image, its main object and arrangement, and whether the first image has the same ones.
+Then judge each check against what you wrote.
+- matches_story: a viewer reading the headline would accept this as a picture of that story. False when a word was read the wrong way, such as spaceships for a cruise ship story, or when it is generic scenery that could go with any story. False when the main object is a screen, schedule, sheet or sign that would only explain the story if its words could be read. A person ordering on a phone is fine when the food, counter or ride being ordered is clearly there too.
 - matches_passage: it shows a thing, place or activity from the passage. When the passage has nothing visual, the story's main object is enough.
-- shows_subject: the required subject is clearly visible and is the main thing in the picture, not a stand-in, a base, or a background detail.
+- shows_subject: the required subject is clearly visible and is the main thing in the picture, not a stand-in, a base, or a background detail. A product or artwork is shown as a whole finished item at a believable size. False when it is cropped by the frame, much larger than it could really be, or only a rough piece of raw material without a clear finished shape. A whole group of finished pieces passes even when the shapes are simple or abstract. A closed or empty place must look closed or empty at a glance. False when it is brightly lit, well stocked, or has shoppers. A dark shop with mostly bare tables and a few items left passes, even with some clothes on racks at the sides.
 - right_place: false when it shows a different park, land, resort or attraction than the stated location, or when a prominent invented building stands in for a real named place. A regular visitor should not say "that place does not exist". Close framing with a plain or blurred background is true.
-- not_duplicate: compared with the other image for this story, false when both show the same kind of scene from a similar view, so the second would look like a repeat. Different objects in the same venue are fine.
+- true_to_article: false when the picture contradicts the article or passage about what kind of thing this is, its age, its material or its condition. History means the period the article describes. Aged paper, sepia photographs or old designs are wrong when the article describes something modern or gives no such age. True when the article says nothing about how the subject looks. Missing details, or an extra plausible object in the setting, are not contradictions.
+- not_duplicate: all of these images appear in one video. False when another image has the same main object in the same arrangement, so the second would look like a repeat. A different background, color or screen does not make it new. A hand holding a phone repeats any other hand holding a phone. Different main objects are fine, even in the same venue, the same kind of case, or the same light.
 This is an editorial illustration. Small differences in architecture, layout, camera angle, background placement and secondary details are fine. Daylight, evening, night and indoor scenes are all valid when they do not contradict the passage.
-Products and carvings may be generic pieces without a recognizable character.
+Products and carvings may be generic pieces without a recognizable character. Do not ask for one.
+Unusual is not impossible. Ordinary features of real things are never faults: the rounded bulb that sticks out below a ship's bow, a hull painted a different color below the waterline, display stands and wires, reflections in glass, safety rails, exposed beams, stage rigging. Reject for geometry only when you can name what could not physically exist, and do not guess that a real part is a mistake.
+A blank sheet of paper or a blank sign is not readable text.
 Also reject clearly visible problems:
 - cartoon, illustration, or visibly synthetic rendering
 - a strong unnatural color cast that does not fit the lighting
@@ -600,11 +646,11 @@ Also reject clearly visible problems:
 - readable text, captions, logos, or watermarks
 - a blank or broken image
 On acceptance every check is true, with no issues and an empty correction.
-On rejection list the visible problem and the minimum correction needed.`;
+On rejection list the visible problem and the minimum correction needed. Never ask for readable text, times, prices or a recognizable character in the correction.`;
 
 const BRIEF_SYSTEM = `You plan photorealistic still images for one story in a Disney World news podcast video.
 Return strict JSON only:
-{"headline":"finished menu headline","description":"max 5 words, under 32 characters","topic":"the story's main object in 2 to 6 words","avoid":["names of real people and fictional characters in the story"],"shots":[{"passage":0,"subject":"one concrete visible thing","location":"the real park, resort, or venue","lighting":"daylight|evening|night|indoor","prompt":"one or two sentences describing the photograph","place":"what the real place looks like"}]}
+{"headline":"finished menu headline","description":"max 5 words, under 32 characters","topic":"the story's main object in 2 to 6 words","avoid":["names of real people and fictional characters in the story"],"shots":[{"passage":0,"subject":"one concrete visible thing","location":"the real park, resort, or venue","lighting":"daylight|evening|night|indoor","prompt":"one or two sentences describing the photograph","place":"what the real place looks like","facts":"exact words copied from the article"}]}
 
 headline: a complete, readable news headline of 3 to 8 words, at most 56 characters, in title case. It must describe what the host says in these passages, not another article. Never a fragment of the host's speech.
 description: a short finished phrase adding one detail, or an empty string.
@@ -614,11 +660,17 @@ shots: write 6 distinct shots, best first, with at least 2 for each numbered pas
 Rules for every shot:
 - The subject must make sense to someone who has not heard the story. Name the object and what kind it is: "white ocean cruise ship scale models in a glass case", never "ships", "models", "attractions", or "display".
 - Pick what a viewer would recognize as this story. Avoid scenery that could go with any Disney story, raw materials, bases, and background details.
-- Merchandise with characters: show the product itself, such as its type, material, size, and how it is displayed in the shop. Do not name or describe the character. Never replace the product with the material it is made from.
+- Show whole things at their real size. Never ask for an extreme close-up, a texture, or part of an object.
+- Merchandise and artwork with characters: show the product itself, such as its type, material, size, and how it is displayed in the shop. Choose generic finished pieces, such as several small carved figures on round bases in a glass case. Never write the word "character", and do not name or describe one. Never replace the product with the material it is made from.
 - A person in the news: show the stage, set, book, or place that made the news. Never name or depict a real person, celebrity, or fictional character.
-- App, price, date, or policy news: show the real place or object it affects, such as a pickup counter or a hand holding a phone.
-- Do not make a lesser-known building's exterior the subject, because it will be drawn wrong. Prefer objects, interiors, and close views. Whole buildings are fine only for famous landmarks.
-- Two shots for the same story must not look alike. Change the object, not just the angle.
+- App, price, date, or policy news: show the real place or object it affects, such as a pickup counter with bags of food or a ride entrance. A phone, screen, schedule or calendar cannot tell the story because its words may not be readable. Use one only when nothing else in the story can be photographed, and never twice.
+- Never ask for something only words can show: no times, dates, prices, titles, or labels. Food and products are plain and unbranded, with ordinary shapes.
+- Closed, closing or empty places: describe what makes that visible, such as lights off, doors shut, bare racks and shelves, and one blank paper notice on the door.
+- facts: copy one short phrase, word for word, from the article text that says how this subject really looks: its era, kind, material, color, or condition. Leave out names, prices, times and signs. Use an empty string when the article does not say.
+- History and products: use the era and look the article gives. Never add an age such as vintage, antique, archival, or a decade that the story does not state. A company's first products are only as old as the company.
+- Do not make a lesser-known building's exterior the subject, because it will be drawn wrong. Prefer objects, interiors, and views with a clear main object. Whole buildings are fine only for famous landmarks.
+- Two shots for the same story must not look alike. Change the main object and how it is arranged, not just the angle.
+- "other_pictures" lists what the rest of the episode already shows. Do not repeat their main object or arrangement.
 - Never include any name listed in avoid.
 - Use only subjects supported by the story. Do not substitute an unrelated landmark, and do not use things the host mentions only as a comparison.
 - Keep the real location name, including venues named after people, such as "Walt Disney Presents". Write "Disney World Resort" instead of "Walt Disney World".
@@ -635,7 +687,7 @@ function parseJson(raw) {
 }
 
 /** Check one written shot. Returns the shot, or the reason it cannot be used. */
-function checkShot(raw, { evidence, avoid, topic = '', passages = 0 }) {
+function checkShot(raw, { evidence, avoid, topic = '', passages = 0, article = '', directed = false }) {
   if (!raw || typeof raw !== 'object') return { reason: 'was empty' };
   const written = clean(raw.subject, 140);
   if (written.length < 3) return { reason: 'was empty' };
@@ -646,7 +698,17 @@ function checkShot(raw, { evidence, avoid, topic = '', passages = 0 }) {
     if (!meaningfulTokens(rest).length) return { subject: written, reason: 'names a real person or fictional character' };
     raw = { ...raw, subject: rest };
   }
-  raw = { ...raw, prompt: stripAvoided(raw.prompt, people), location: stripAvoided(raw.location, people), place: stripAvoided(raw.place, people) };
+  const tidy = (text) => {
+    const kept = withoutInventedEra(withoutCharacterWord(text), evidence);
+    return directed ? kept : withoutTightCrop(kept);
+  };
+  raw = {
+    ...raw,
+    subject: tidy(raw.subject),
+    prompt: withoutTextRequests(tidy(stripAvoided(raw.prompt, people))),
+  };
+  if (/\bcharacters\b/i.test(raw.subject)) return { subject: written, reason: 'asks for characters instead of a product or place' };
+  raw = { ...raw, location: stripAvoided(raw.location, people), place: stripAvoided(raw.place, people) };
   if (mentionsAvoided(`${written} ${raw.location || ''} ${raw.prompt || ''} ${raw.place || ''}`, avoid)) {
     return { subject: written, reason: 'names a real person or fictional character' };
   }
@@ -656,7 +718,10 @@ function checkShot(raw, { evidence, avoid, topic = '', passages = 0 }) {
     return { subject: written, reason: 'is not something this story talks about' };
   }
   const passage = Number.isInteger(raw.passage) && raw.passage >= 0 && raw.passage < passages ? raw.passage : null;
-  return { shot: makeShot({ ...raw, subject, passage, story: topic }) };
+  const names = [...avoid, ...people];
+  const usable = (text) => !mentionsAvoided(text, [...names, ...names.map((name) => name.split(' ').pop()).filter((last) => last.length >= 5)]);
+  const facts = quotedFact(raw.facts, article, usable) || lookFromArticle(article, `${subject} ${topic}`, usable);
+  return { shot: makeShot({ ...raw, subject, passage, story: topic, facts }) };
 }
 
 function validHeadline(value, evidence, spoken = '') {
@@ -699,7 +764,7 @@ const BRIEF_SCHEMA = {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['passage', 'subject', 'location', 'lighting', 'prompt', 'place'],
+          required: ['passage', 'subject', 'location', 'lighting', 'prompt', 'place', 'facts'],
           properties: {
             passage: { type: 'integer' },
             subject: str,
@@ -707,6 +772,7 @@ const BRIEF_SCHEMA = {
             lighting: { type: 'string', enum: Object.keys(LIGHTING) },
             prompt: str,
             place: str,
+            facts: str,
           },
         },
       },
@@ -732,13 +798,18 @@ function numbered(passages) {
   return passages.map((text, passage) => ({ passage, text: clean(text, 3500) }));
 }
 
-function missingPassages(shots, passages) {
+const articleOf = (sources = []) => sources.map((s) => s.article || s.summary || '').filter(Boolean).join(' ');
+const picturesFor = (used = []) => (used.length ? { other_pictures: used.map((p) => clean(p.subject || p.shows, 120)).filter(Boolean) } : {});
+
+/** Parts of the narration with no shot that works without a readable screen. */
+function missingPassages(all, passages) {
+  const shots = all.filter((shot) => !dependsOnText(shot.subject));
   if (passages.length < 2 || shots.some((shot) => !Number.isInteger(shot.passage))) return [];
   return passages.map((_, i) => i).filter((i) => !shots.some((shot) => shot.passage === i));
 }
 
 /** Build one story brief. Falls back to deterministic shots if the writer fails. */
-async function writeStoryBrief({ aiText, story, sources = [], storyKey = '', episodeTitle = '', passages = [] }) {
+async function writeStoryBrief({ aiText, story, sources = [], storyKey = '', episodeTitle = '', passages = [], used = [] }) {
   const evidence = storyEvidence(story, sources);
   const parts = passages.length ? passages : [String(story || '')];
   let parsed = null;
@@ -749,21 +820,25 @@ async function writeStoryBrief({ aiText, story, sources = [], storyKey = '', epi
   if (aiText?.generateText) {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const missing = missingPassages(written, parts);
-      if (written.length >= 2 && !missing.length) break;
+      if (written.filter((shot) => !dependsOnText(shot.subject)).length >= 2 && !missing.length) break;
       try {
         const next = await askWriter(aiText, BRIEF_SYSTEM, {
           episode: episodeTitle,
           sources,
           passages: numbered(parts),
+          ...picturesFor(used),
           ...(attempt > 1 && dropped.length ? { rejected_shots: dropped, note: 'Those shots could not be used. Write replacements that fix each reason.' } : {}),
-          ...(attempt > 1 && missing.length ? { needs_shots_for_passages: missing } : {}),
+          ...(attempt > 1 && missing.length ? {
+            needs_shots_for_passages: missing,
+            needs: 'Write shots of a real object or place for these passages, without a phone, screen or schedule.',
+          } : {}),
         });
         if (!Array.isArray(next?.shots)) throw new Error('Brief writer returned no shots');
         avoid = cleanAvoid([...avoid, ...(Array.isArray(next.avoid) ? next.avoid : [])]);
-        const named = clean(next.topic, 70);
+        const named = withoutCharacterWord(clean(next.topic, 70));
         if (!topic && named && !mentionsAvoided(named, avoid) && !subjectProblem(named, evidence)) topic = named;
         if (!topic) topic = storyTopic({ story, sources, headline: next.headline, avoid });
-        const checked = next.shots.map((shot) => checkShot(shot, { evidence, avoid, topic, passages: parts.length }));
+        const checked = next.shots.map((shot) => checkShot(shot, { evidence, avoid, topic, passages: parts.length, article: articleOf(sources) }));
         dropped = [...dropped, ...checked.filter((row) => !row.shot && row.subject).map(({ subject, reason }) => ({ subject, reason }))].slice(-8);
         written = distinctShots([...written, ...checked.map((row) => row.shot)])
           .filter((shot) => !mentionsAvoided(`${shot.subject} ${shot.location} ${shot.prompt}`, avoid));
@@ -800,7 +875,7 @@ async function writeStoryBrief({ aiText, story, sources = [], storyKey = '', epi
 }
 
 /** More distinct subjects from the same story after earlier ones failed. */
-async function writeAlternateShots({ aiText, brief, story, sources = [], tried = [], passage = '', index = 0 }) {
+async function writeAlternateShots({ aiText, brief, story, sources = [], tried = [], blocked = [], passage = '', used = [] }) {
   const evidence = storyEvidence(story, sources);
   const topic = brief?.topic || storyTopic({ story, sources, headline: brief?.headline });
   let avoid = brief?.avoid || [];
@@ -809,16 +884,18 @@ async function writeAlternateShots({ aiText, brief, story, sources = [], tried =
     try {
       const parsed = await askWriter(aiText, `${BRIEF_SYSTEM}
 The subjects in "tried" could not be used. Write 3 new shots of different subjects from this same story, all for passage 0.
-Prefer a simple physical object, product, or interior connected to the story. Do not repeat or rephrase a tried subject.`, {
+Prefer a simple physical object, product, or interior connected to the story. Do not repeat or rephrase a tried subject. The image service refused the ones in "refused", so choose a clearly different kind of object that is fine to photograph, not new words for the same one.`, {
         tried,
+        ...(blocked.length ? { refused: blocked } : {}),
+        ...picturesFor(used),
         avoid,
         sources,
         passages: numbered([passage || story]),
       }, 1400);
       avoid = cleanAvoid([...avoid, ...(Array.isArray(parsed.avoid) ? parsed.avoid : [])]);
       shots = (Array.isArray(parsed.shots) ? parsed.shots : [])
-        .map((shot) => checkShot(shot, { evidence, avoid, topic }).shot)
-        .filter(Boolean);
+        .map((shot) => checkShot(shot, { evidence, avoid, topic, article: articleOf(sources) }).shot)
+        .filter((shot) => shot && !dependsOnText(shot.subject));
     } catch (err) {
       console.warn(`[podcasts] Alternate still brief failed: ${err.message}`);
     }
@@ -849,7 +926,7 @@ The editor gave a direction. The first shot must follow that direction closely. 
       }, 1400);
       avoid = cleanAvoid([...avoid, ...(Array.isArray(parsed.avoid) ? parsed.avoid : [])]);
       shots = (Array.isArray(parsed.shots) ? parsed.shots : [])
-        .map((shot) => checkShot(shot, { evidence, avoid, topic }).shot)
+        .map((shot) => checkShot(shot, { evidence, avoid, topic, article: articleOf(sources), directed: true }).shot)
         .filter(Boolean);
     } catch (err) {
       console.warn(`[podcasts] Directed still brief failed: ${err.message}`);
@@ -874,38 +951,50 @@ The editor gave a direction. The first shot must follow that direction closely. 
 
 /** Drop a reviewer correction that would reintroduce an avoided name. */
 function safeCorrection(correction, avoid = []) {
-  const text = clean(normalizeDestination(correction), 300);
+  const text = withoutTextRequests(clean(normalizeDestination(correction), 300));
   return text && !mentionsAvoided(text, avoid) ? text : '';
 }
 
 /**
  * Order shots for one still. Shots planned for this part of the narration lead,
- * then shots that fit anywhere, then shots planned for another part.
+ * then shots that fit anywhere, then shots planned for another part. Within that,
+ * new layouts lead, and repeats and screens wait until nothing better is left.
  */
-function shotsForStill(brief, index, { skip = [] } = {}) {
+function shotsForStill(brief, index, { skip = [], used = [], blocked = [] } = {}) {
   const shots = brief?.shots || [];
   if (!shots.length) return [];
   const at = Math.max(0, Number(index) || 0);
   const planned = shots.some((shot) => Number.isInteger(shot.passage));
-  let ordered;
-  if (planned) {
-    const rank = (shot) => (shot.passage === at ? 0 : Number.isInteger(shot.passage) ? 2 : 1);
-    ordered = shots.map((shot, i) => ({ shot, i })).sort((a, b) => rank(a.shot) - rank(b.shot) || a.i - b.i).map((row) => row.shot);
-  } else {
-    const start = at % shots.length;
-    ordered = [...shots.slice(start), ...shots.slice(0, start)];
-  }
+  const start = planned ? 0 : at % shots.length;
   const skipped = new Set(skip.map((s) => String(s).toLowerCase()));
-  return ordered.filter((s) => !skipped.has(s.subject.toLowerCase()));
+  return arrangeShots([...shots.slice(start), ...shots.slice(0, start)], { index: planned ? at : null, used, blocked })
+    .filter((s) => !skipped.has(s.subject.toLowerCase()));
 }
 
-/** A tight view of the same object, with nothing around it that could be drawn wrong. */
+/** How poor a choice a shot is. From 1 up, a new subject is worth asking for. */
+function shotCost(shot, { used = [], blocked = [] } = {}) {
+  const repeat = repeatLevel(shot, used);
+  return (repeat === 2 ? 1.5 : repeat * 0.3)
+    + (dependsOnText(shot.subject) ? 1.2 : 0)
+    + (isDetail(shot.subject) ? 0.5 : 0)
+    + Math.max(0, ...blocked.map((subject) => overlap(shot.subject, subject))) * 0.6;
+}
+
+function arrangeShots(shots, { index = null, used = [], blocked = [] } = {}) {
+  const part = (shot) => (index === null || shot.passage === index ? 0 : Number.isInteger(shot.passage) ? 2 : 1);
+  return shots
+    .map((shot, i) => ({ shot, i, cost: part(shot) + shotCost(shot, { used, blocked }) }))
+    .sort((a, b) => a.cost - b.cost || a.i - b.i)
+    .map((row) => row.shot);
+}
+
+/** The same whole object with nothing around it that could be drawn wrong. */
 function safeShot(shot) {
-  if (!shot?.subject || /^close-up of /i.test(shot.subject)) return null;
+  if (!shot?.subject || /^simple view of /i.test(shot.subject)) return null;
   return {
     ...shot,
-    subject: `close-up of ${shot.subject}`,
-    prompt: `A tight close-up of ${shot.subject} filling most of the frame. The background is soft and out of focus, with no buildings or signs.`,
+    subject: `simple view of ${shot.subject}`,
+    prompt: `A simple, straight-on view of ${shot.subject}. The whole object fits inside the frame with space around it. The background is plain, soft and out of focus, with no buildings or signs.`,
     place: '',
   };
 }
@@ -931,6 +1020,7 @@ module.exports = {
   STILL_REVIEW_INSTRUCTIONS,
   STILL_SIZE,
   STILL_STYLE,
+  arrangeShots,
   distinctShots,
   fallbackHeadline,
   fallbackShots,
@@ -942,6 +1032,7 @@ module.exports = {
   recheckShot,
   reviewQuestion,
   safeShot,
+  shotCost,
   safeCorrection,
   shotPrompt,
   shotsForStill,
