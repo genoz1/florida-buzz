@@ -6,7 +6,7 @@
  * never mentions, and places that must look closed.
  */
 
-const { GENERIC_WORDS, tokens } = require('./stillSubjects');
+const { GENERIC_WORDS, attractionsIn, charactersIn, tokens } = require('./stillSubjects');
 
 const LAYOUTS = [
   ['phone', /\b(?:smart)?phones?\b|\btablet\b|\bapp screen\b/i],
@@ -48,13 +48,52 @@ function sameObject(shot, picture) {
 }
 
 /**
+ * Whole scenes a viewer remembers. A second one in the same story looks like the first
+ * coming back, whatever the furniture, decor or viewpoint.
+ */
+const SCENES = [
+  ['performance', /\b(?:choirs?|orchestra|concert|musicians?|singers?|audience|lectern|podium|music stands?|stage|perform(?:s|ing|ance|ers?))\b/i],
+  ['food pickup', /\bpick-?up (?:counter|shel(?:f|ves|ving)|area|window|station|point|zone)\b|\b(?:takeout|to-go|food|meal|order) bags?\b|\b(?:kitchen|service) (?:pass|window)\b|\bbagged (?:orders?|meals?|food)\b/i],
+  ['waiting line', /\b(?:line|queue) of (?:\w+ )?(?:guests|visitors|people)\b|\b(?:greeting|waiting) line\b/i],
+  ['storefront', LAYOUTS.find(([name]) => name === 'storefront')[1]],
+];
+
+/** The thing a description leads with, before its surroundings. */
+function mainPart(text) {
+  const value = String(text || '');
+  const cut = value.split(/[.;,]|\s(?:with|beside|outside|near|after|before|behind|next to|leaving|in front of|facing)\s/i)[0].trim();
+  return cut.split(/\s+/).length > 1 ? cut : value;
+}
+
+function sceneOf(text) {
+  const main = mainPart(text);
+  return SCENES.map(([name, re]) => [name, main.search(re)]).filter(([, at]) => at >= 0).sort((a, b) => a[1] - b[1])[0]?.[0] || '';
+}
+
+const leadsWith = (picture) => [picture?.shows, picture?.subject].filter(Boolean);
+
+const FIGURE = /\b(?:sculptures?|carvings?|figurines?|figures?|statues?|busts?|plush|toys?|dolls?)\b/i;
+const share = (a, b) => a.some((name) => b.includes(name));
+
+/** Two pictures of one story that show the same scene, ride or landmark, or a figure of the same character. */
+function sameScene(text, picture) {
+  const main = mainPart(text);
+  const scene = sceneOf(text);
+  const seen = leadsWith(picture);
+  return Boolean((scene && seen.map(sceneOf).find(Boolean) === scene)
+    || seen.some((other) => share(attractionsIn(main), attractionsIn(mainPart(other)))
+      || (FIGURE.test(main) && FIGURE.test(mainPart(other)) && share(charactersIn(main), charactersIn(mainPart(other))))));
+}
+
+/**
  * How much a shot would repeat pictures already in the episode.
- * 2: same layout and object in the same story, or a second hand-held phone anywhere.
+ * 2: same scene, or same layout and object, in the same story, or a second hand-held phone anywhere.
  * 1: same layout or same object in the same story, or both in another story.
  */
 function repeatLevel(shot, used = []) {
   const layout = layoutOf(shot?.subject);
   return used.reduce((level, picture) => {
+    if (picture.sameStory && sameScene(shot?.subject, picture)) return 2;
     if (!layout || layoutOfPicture(picture) !== layout) {
       return picture.sameStory && sameObject(shot, picture) ? Math.max(level, 1) : level;
     }
@@ -81,6 +120,9 @@ const HELD_PHONE = /\b(?:hands?|fingers?)\b[^.]{0,40}\b(?:smart)?phones?\b|\b(?:
 function repeatsHeldPhone(shows, used = []) {
   return HELD_PHONE.test(String(shows || '')) && used.some((picture) => HELD_PHONE.test(String(picture.shows || '')) || layoutOf(picture.subject) === 'phone');
 }
+
+/** A picture of the same story showing the same scene, going by what the reviewer says it saw. */
+const repeatsScene = (shows, siblings = []) => Boolean(shows) && siblings.some((picture) => sameScene(shows, picture));
 
 /** Subjects whose meaning sits in text or on a screen, which a picture may not show readably. */
 const SCREEN_OR_TEXT = /\b(?:smart)?phones?\b|\btablet\b|\b(?:mobile|planning) app\b|\bapp (?:screen|interface)\b|\b(?:schedule|calendar|timetable|itinerary)\b|\bprice (?:lists?|tags?|boards?|signs?)\b/i;
@@ -119,7 +161,7 @@ function withoutInventedEra(text, evidence = '') {
 
 const mentionsEra = (text) => { ERA.lastIndex = 0; const found = ERA.test(String(text || '')); ERA.lastIndex = 0; return found; };
 
-/** "redwood character sculpture" asks for a protected character. The product itself is the subject. */
+/** "redwood character sculpture" names nobody, so a character the story never mentions could appear. The product itself is the subject. */
 function withoutCharacterWord(text) {
   return String(text || '')
     .replace(/\b(?:(?:disney|star wars|marvel|pixar|licensed|recognizable|beloved|iconic|famous)[ -]+)*characters?[ -]+(?=[a-z])(?!and\b|or\b|in\b|on\b|at\b|with\b|from\b|of\b)/gi, (match, at, whole) => (
@@ -159,7 +201,45 @@ function closedLook(subject) {
   return `${start} The entrance is blocked by a plain closed gate or barrier.${notice}`;
 }
 
-const FIGURE = /\b(?:sculptures?|carvings?|figurines?|figures?|statues?|busts?|plush|toys?|dolls?)\b/i;
+/** Outfits and features that give a character away without its name. */
+const COSTUME = /\b(?:helmet(?:ed)?|visor|mask(?:ed)?|cape|cloak|armou?r(?:ed)?|(?:storm|clone)?troopers?|light ?sab(?:er|re)s?|droid|bounty hunter|jedi|sith|princess|marionette|wooden boy|(?:mouse|round|big) (?:black )?ears|white gloves)\b/i;
+
+/** A described character is a request for it in other words, which is never sent after a refusal. */
+const hintsAtCharacter = (text) => COSTUME.test(String(text || ''));
+
+/** Article wording about one character describes only that one, even when the quote leaves the name out. */
+function fitsShownCharacters(quote, article, shown = []) {
+  const wanted = plain(quote);
+  const sentence = String(article || '').split(/(?<=[.!?])\s+/).find((part) => plain(part).includes(wanted)) || '';
+  if (!charactersIn(sentence).length) return true;
+  const named = charactersIn(quote);
+  return named.length ? named.every((name) => shown.includes(name)) : !hintsAtCharacter(quote);
+}
+
+/** A complaint that a picture is not a Disney or Star Wars character. It never has to be one. */
+const LICENSED = /\b(?:characters?|disney|star wars|marvel|pixar)\b/i;
+const FALLS_SHORT = /\b(?:generic|not|rather than|instead of|lacks?|lacking|without|no|contradicts?|missing|fails?|original|does ?n['’]t|is ?n['’]t|are ?n['’]t)\b/i;
+/** These name a fault of the object itself, or a character that should not be there. */
+const REAL_FAULT = /\b(?:stump|abstract|rough|unfinished|raw|logs?|blocks?|cropped|cut off|illegible|legible|unclear|distorted|malformed|melted|never mention\w*|not mention\w*|not (?:named|part of)|unrelated|added|adds|extra|not allowed)\b/i;
+const wantsCharacter = (issue) => {
+  const text = String(issue || '');
+  return (LICENSED.test(text) || charactersIn(text).length > 0) && FALLS_SHORT.test(text) && !REAL_FAULT.test(text);
+};
+
+/** A complaint that a picture shows a known character. It counts only for characters the story never mentions. */
+const objectsToCharacter = (issue, allowed = []) => {
+  const names = charactersIn(issue);
+  return !REAL_FAULT.test(String(issue || '').replace(/not allowed/gi, '')) && /\b(?:recogni[sz]able|licensed|copyright\w*|trademark\w*|characters?|protected|not allowed)\b/i.test(issue)
+    && names.length > 0 && names.every((name) => allowed.includes(name));
+};
+
+const MARK = /\b(?:logos?|emblems?|insignias?|symbols?|markings?|marks?|lettering|text|placards?|labels?|decals?)\b/i;
+const ON_A_SHIP = /\b(?:funnels?|smokestacks?|hulls?|bows?|sterns?|ships?|vessels?)\b/i;
+const TOO_SMALL = /\b(?:text-like|illegible|unreadable|indistinct|tiny|faint|blurred|small)\b/i;
+const NOTICEABLE = /\b(?:large|huge|oversized|prominent(?:ly)?|dominat\w+|readable (?:text|words?|names?|lettering|brand\w*)|legible|clearly|brand(?:ed|ing)?)\b/i;
+
+/** One rule for tiny marks: an emblem on a ship or a card nobody can read is part of the real object, not a fault. */
+const isIncidentalMark = (issue) => MARK.test(String(issue || '')) && !NOTICEABLE.test(issue) && (ON_A_SHIP.test(issue) || TOO_SMALL.test(issue));
 
 const PRICE_TIME_OR_SIGN = /\$\s?\d|\d\s?%|\b\d{1,2}(?::\d{2})?\s*[ap]\.?m\b|\b(?:notices?|signs?|signage|labels?|message|prompt|characters?)\b/i;
 const LOOKS = /\b(?:original|newer|newest|older|made (?:of|from)|created .{0,20}from|salvaged|reclaimed|painted|carv\w+|natural|wood\w*|glass|metal|hardcover|photographs?|photos?|sketches|artwork|vessels?|empty|bare|sparse|gold|silver|colou?r\w*|full-body|snacks?|beverages)\b/i;
@@ -198,13 +278,20 @@ module.exports = {
   closedLook,
   closestPictures,
   dependsOnText,
+  fitsShownCharacters,
+  hintsAtCharacter,
+  isDetail,
+  isIncidentalMark,
   layoutOf,
   lookFromArticle,
   mentionsEra,
+  objectsToCharacter,
   quotedFact,
   repeatLevel,
-  isDetail,
   repeatsHeldPhone,
+  repeatsScene,
+  sceneOf,
+  wantsCharacter,
   withoutCharacterWord,
   withoutInventedEra,
   withoutTextRequests,

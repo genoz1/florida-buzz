@@ -38,16 +38,22 @@ const {
   reviewQuestion,
   safeCorrection,
   safeShot,
+  settingShots,
+  shotCharacters,
   shotCost,
   shotPrompt,
   shotsForStill,
+  storyCharacters,
   storyTopic,
   writeAlternateShots,
   writeDirectedShots,
   writeStoryBrief,
 } = require('./stillBriefs');
 const { withArticleText } = require('./stillArticles');
-const { closestPictures, repeatLevel, repeatsHeldPhone } = require('./stillRules');
+const {
+  closestPictures, hintsAtCharacter, isIncidentalMark, objectsToCharacter, repeatLevel, repeatsHeldPhone, repeatsScene, wantsCharacter,
+} = require('./stillRules');
+const { charactersIn, maskCharacters } = require('./stillSubjects');
 const { alignCaptions } = require('./captionAlignment');
 const {
   fitCoverFrame,
@@ -228,6 +234,7 @@ function parseJsonObject(value) {
 }
 
 const MAX_STILL_ATTEMPTS = 5;
+const MAX_CHARACTER_REFUSALS = 2;
 
 function briefKeyOf(scene) {
   return scene.briefKey || scene.storyKey || `${scene.segmentSlug}:${scene.planLabel || scene.label || ''}`;
@@ -327,6 +334,13 @@ function blockedSubjects(item) {
     .map((attempt) => attempt.subject);
 }
 
+/** The characters in each request an image service refused, one entry per refusal. */
+function refusedCharactersOf(item) {
+  return (item?.generation_attempts || [])
+    .filter((attempt) => isModerationKind(attempt.outcome) && attempt.characters?.length)
+    .map((attempt) => attempt.characters);
+}
+
 const failedChecks = (checks) => Object.keys(REVIEW_CHECKS).filter((name) => checks?.[name] === false);
 
 /** Short reason an editor can act on. */
@@ -384,7 +398,7 @@ function createVideoPipeline({
   }
 
   /** What the reviewer needs to judge one picture against its own part of the story. */
-  function reviewInputs(scene, shot, { headline = '', siblings = [], others = [] } = {}) {
+  function reviewInputs(scene, shot, { headline = '', siblings = [], others = [], characters = [] } = {}) {
     return {
       question: reviewQuestion(shot, {
         headline: headline || scene.label,
@@ -393,21 +407,46 @@ function createVideoPipeline({
         others: others.map((other) => other.subject || ''),
         direction: shot.direction || '',
         article: (scene.storySources || []).map((source) => source.article || '').join(' '),
+        characters,
       }),
       context: { reviewChecks: REVIEW_CHECKS, compareImages: [...siblings, ...others].map((picture) => picture.buffer) },
     };
   }
 
-  /** The reviewer has let a second hand-held phone through before, so its own description decides. */
-  function withRepeatCheck(review, shot, { siblings = [], used = [] } = {}) {
-    if (!review?.checks || review.checks.not_duplicate === false || shot.direction || !repeatsHeldPhone(review.shows, [...siblings, ...used])) return review;
+  /**
+   * Apply the rules a reviewer applies unevenly, going by its own description:
+   * tiny marks and missing characters are never faults, characters from the story
+   * are never extra, and the same scene twice in one story is always a repeat.
+   */
+  function settleReview(review, shot, { siblings = [], used = [], characters = [] } = {}) {
+    if (!review?.checks) return review;
+    const checks = { ...review.checks };
+    const named = Object.values(REVIEW_CHECKS);
+    const listed = review.issues.filter((issue) => !named.includes(issue));
+    const aboutCharacters = (issue) => wantsCharacter(issue) || objectsToCharacter(issue, characters);
+    const real = listed.filter((issue) => !isIncidentalMark(issue) && !aboutCharacters(issue));
+    if (listed.length && !real.length && listed.some(aboutCharacters)) {
+      // The product still has to be there. Only which figure it shows is left open.
+      const thing = maskCharacters(shot.subject, charactersIn(shot.subject));
+      for (const name of ['matches_story', 'matches_passage', 'true_to_article']) checks[name] = true;
+      if (overlap(thing, review.shows) >= 0.4) checks.shows_subject = true;
+    }
+    const seen = charactersIn(`${review.shows} ${listed.join(' ')}`);
+    if (checks.no_added_character === false && seen.length && seen.every((name) => characters.includes(name))) checks.no_added_character = true;
+    const repeats = !shot.direction && (repeatsHeldPhone(review.shows, [...siblings, ...used]) || repeatsScene(review.shows, siblings));
+    const repeated = repeats && checks.not_duplicate;
+    if (repeated) checks.not_duplicate = false;
+    const failed = failedChecks(checks);
+    const forgiven = real.length < listed.length || failedChecks(review.checks).some((name) => checks[name]);
+    if (!forgiven && !repeated) return review;
+    const fine = !failed.length && !real.length;
     return {
       ...review,
-      acceptable: false,
-      relevanceAcceptable: false,
-      issues: [...review.issues, REVIEW_CHECKS.not_duplicate],
-      correction: 'Show a different object or place instead of a hand holding a phone.',
-      checks: { ...review.checks, not_duplicate: false },
+      acceptable: fine,
+      relevanceAcceptable: fine,
+      issues: [...failed.map((name) => REVIEW_CHECKS[name]), ...real],
+      correction: fine ? '' : repeated ? 'Show a different object, place or moment from the story.' : review.correction,
+      checks,
     };
   }
 
@@ -416,7 +455,7 @@ function createVideoPipeline({
     const validate = validateImage || validateGeneratedImage;
     const { question, context } = reviewInputs(scene, shot, about);
     try {
-      const review = withRepeatCheck(assertCompletedReview(
+      const review = settleReview(assertCompletedReview(
         await validate(buffer, {
           title: scene.label,
           subject: shot.subject,
@@ -462,6 +501,36 @@ function createVideoPipeline({
       }
     }
     return loaded;
+  }
+
+  const described = new Map();
+  /**
+   * What kept pictures really show. A card from an older version names a subject its
+   * picture may not have, so the picture itself is described once. The card is not changed.
+   */
+  async function describeKept(items, scene) {
+    const out = [];
+    for (const item of items) {
+      const matters = item?.segment_slug === scene.segmentSlug || item?.status === 'approved';
+      if (!matters || item.review_shows || !['ready', 'approved'].includes(item?.status) || !item.public_url) { out.push(item); continue; }
+      if (!described.has(item.public_url)) {
+        try {
+          const validate = validateImage || require('../imageValidation').validateGeneratedImage;
+          const seen = await validate(item.buffer || await downloadImage(item.public_url), {
+            title: item.label || '',
+            reviewInstructions: STILL_REVIEW_INSTRUCTIONS,
+            reviewQuestion: 'This picture is already used in the video and is not being judged. Fill in "shows" with what it really shows, main object first. Leave comparison empty, answer true to every check, and list no issues.',
+            reviewChecks: REVIEW_CHECKS,
+          });
+          described.set(item.public_url, String(seen?.shows || '').slice(0, 300));
+        } catch (err) {
+          console.warn(`[podcasts] Could not describe the kept picture ${item.id}, using its subject: ${err.message}`);
+        }
+      }
+      const shows = described.get(item.public_url) || '';
+      out.push(shows ? { ...item, review_shows: shows, seen_subject: shows.split(/(?<=[.!?])\s/)[0].slice(0, 200) } : item);
+    }
+    return out;
   }
 
   /** The closest pictures from other stories. One that cannot be opened is left out. */
@@ -519,7 +588,7 @@ function createVideoPipeline({
           maxAttempts: 1,
           generate: (text) => generateImage(text, { quality: 'high', size }),
           validate: async (buffer, input) => {
-            seen = withRepeatCheck(await validate(buffer, input), shot, about);
+            seen = settleReview(await validate(buffer, input), shot, about);
             return seen;
           },
           store: async (buffer) => {
@@ -647,6 +716,7 @@ function createVideoPipeline({
     brief: givenBrief = null,
     skip = [],
     blocked: blockedBefore = [],
+    refusedCharacters = [],
     siblings = [],
     used = [],
   } = {}) {
@@ -659,10 +729,23 @@ function createVideoPipeline({
     const note = String(direction || '').trim();
     const index = Number(scene.shotIndex ?? scene.imageIndex) || 0;
     const passage = scene.passage || scene.caption || '';
-    const about = { headline: brief.headline || scene.label, siblings, used };
+    const characters = [...new Set([...storyCharacters(story, sources), ...charactersIn(note)])];
+    const about = { headline: brief.headline || scene.label, siblings, used, characters };
     const taken = [...siblings.map((picture) => ({ ...picture, sameStory: true })), ...used];
     const blocked = [...blockedBefore];
-    const isBlocked = (shot) => blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase());
+    const attempts = [];
+    const refusedNames = new Set(refusedCharacters.flat());
+    let characterRefusals = refusedCharacters.length;
+    // Two refusals settle it for the story, and the last two attempts are never spent on another one.
+    const withoutCharacters = () => characterRefusals >= MAX_CHARACTER_REFUSALS || (characterRefusals > 0 && attempts.length >= MAX_STILL_ATTEMPTS - 2);
+    /** The same request again, or a refused character under its own name or in other words. */
+    const isBlocked = (shot) => {
+      if (blocked.some((subject) => subject.toLowerCase() === shot.subject.toLowerCase() || overlap(subject, shot.subject) >= 0.75)) return true;
+      if (!characterRefusals) return false;
+      const names = shotCharacters(shot, { places: true });
+      if (names.some((name) => refusedNames.has(name)) || (names.length && withoutCharacters())) return true;
+      return !names.length && hintsAtCharacter(`${shot.subject} ${shot.prompt} ${shot.facts || ''}`);
+    };
 
     let queue = shotsForStill(brief, index, { skip, used: taken, blocked }).filter((shot) => !isBlocked(shot));
     if (note) {
@@ -698,7 +781,6 @@ function createVideoPipeline({
       `[podcasts] Building original YouTube still ${storagePath} for ${scene.label}`
       + (note ? ` (admin direction: ${note.slice(0, 120)})` : '')
     );
-    const attempts = [];
     const tried = [];
     let askedForMore = false;
     let size = STILL_SIZE;
@@ -721,22 +803,33 @@ function createVideoPipeline({
     };
     const askForMore = async () => {
       askedForMore = true;
-      const more = await writeAlternateShots({ aiText, brief, story, sources, passage, blocked, used: taken, tried: [...tried, ...blockedBefore, ...skip] });
-      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !queue.some((q) => q.subject === candidate.subject)).map(({ passage: _part, ...candidate }) => candidate));
-      queue = arrangeShots(queue, { index: queue.some((s) => Number.isInteger(s.passage)) ? index : null, used: taken, blocked });
+      const more = await writeAlternateShots({
+        aiText, brief, story, sources, passage, blocked, used: taken, withoutCharacters: characterRefusals > 0,
+        at: planned ? index : null, tried: [...tried, ...blockedBefore, ...skip],
+      });
+      queue.push(...more.filter((candidate) => !isBlocked(candidate) && !queue.some((q) => q.subject === candidate.subject)));
+      queue = arrange(queue);
     };
+    const planned = queue.some((s) => Number.isInteger(s.passage));
+    const arrange = (shots) => arrangeShots(shots, { index: planned ? index : null, used: taken, blocked });
+    /** The best shot left is a repeat, a screen, refused in part, or belongs to another part of the story. */
+    const needsBetter = () => !queue.length || (!queue[0].direction && (shotCost(queue[0], { used: taken, blocked }) >= 1
+      || (planned && Number.isInteger(queue[0].passage) && queue[0].passage !== index)));
 
     while (attempts.length < MAX_STILL_ATTEMPTS) {
       const plain = lastChance();
       if (plain) { shot = plain; correction = ''; repeats = 1; }
       if (!shot) {
+        queue = queue.filter((candidate) => !isBlocked(candidate));
         // Ask for new subjects when only repeats, screens or refused ones are left.
-        if (!askedForMore && (!queue.length || (!queue[0].direction && shotCost(queue[0], { used: taken, blocked }) >= 1) || refused >= 2)) {
+        if (!askedForMore && (needsBetter() || refused >= 2)) {
           await askForMore();
           if (!queue.length && !attempts.length) {
             queue.push(...shotsForStill(brief, index + 1).filter((candidate) => !isBlocked(candidate)));
           }
         }
+        // Refusals and rejections may use up every subject a story has. Where it happens can always be photographed.
+        if (!queue.length) queue.push(...settingShots({ brief, story, sources }).filter((s) => !isBlocked(s) && !tried.includes(s.subject) && !isRepeat(s)));
         shot = queue.shift() || null;
         if (!shot) break;
         tried.push(shot.subject);
@@ -753,6 +846,7 @@ function createVideoPipeline({
         detail: result.rejected ? String(result.correction || '').slice(0, 300) : '',
         ...(failedChecks(result.checks).length ? { failed_checks: failedChecks(result.checks) } : {}),
         ...(result.shows ? { shows: result.shows } : {}),
+        ...(shotCharacters(shot, { places: true }).length ? { characters: shotCharacters(shot, { places: true }) } : {}),
         request_id: result.requestId || null,
         at: new Date().toISOString(),
       });
@@ -781,15 +875,17 @@ function createVideoPipeline({
         const dropped = shot.subject;
         blocked.push(dropped);
         refused += 1;
-        queue = arrangeShots(
-          queue.filter((candidate) => candidate.direction || overlap(candidate.subject, dropped) < 0.75),
-          { index: queue.some((s) => Number.isInteger(s.passage)) ? index : null, used: taken, blocked }
-        );
+        const names = shotCharacters(shot, { places: true });
+        if (names.length) {
+          characterRefusals += 1;
+          names.forEach((name) => refusedNames.add(name));
+        }
+        queue = arrange(queue.filter((candidate) => !isBlocked(candidate)));
         shot = null;
         continue;
       }
       if (kind === IMAGE_ERROR_KINDS.IMAGE_RELEVANCE) {
-        const fix = safeCorrection(result.correction, brief.avoid);
+        const fix = safeCorrection(result.correction, brief.avoid, shotCharacters(shot));
         const missed = failedChecks(result.checks);
         // The subject cannot be fixed by drawing it again when it tells the wrong story or repeats a picture.
         if (missed.some((name) => ['matches_story', 'matches_passage', 'not_duplicate'].includes(name))) {
@@ -902,7 +998,7 @@ function createVideoPipeline({
   }
 
   const describePicture = (item) => ({
-    subject: item.visual_shot?.subject || item.subject || item.label || '',
+    subject: item.seen_subject || item.visual_shot?.subject || item.subject || item.label || '',
     shows: item.review_shows || '',
   });
 
@@ -920,6 +1016,9 @@ function createVideoPipeline({
         .map((item) => ({ id: item.id, ...describePicture(item), public_url: item.public_url })),
     };
   }
+
+  const sameStoryPictures = (items) => items.filter((item) => ['ready', 'approved'].includes(item.status) && item.public_url)
+    .map((item) => ({ ...describePicture(item), sameStory: true }));
 
   async function listEpisodeSources(episode) {
     const sources = typeof store.listSources === 'function'
@@ -1019,8 +1118,8 @@ function createVideoPipeline({
       }
       let item;
       try {
-        const { siblings: others, used } = episodePictures(scene, items, staying);
-        const brief = await briefForScene(scene, { aiText, episode, briefs, used });
+        const { siblings: others, used } = episodePictures(scene, await describeKept(items, scene), await describeKept(staying, scene));
+        const brief = await briefForScene(scene, { aiText, episode, briefs, used: [...sameStoryPictures(others), ...used] });
         const skip = [
           ...others.map((other) => other.visual_shot?.subject).filter(Boolean),
           ...(previous?.visual_brief ? triedSubjects(previous) : []),
@@ -1034,6 +1133,7 @@ function createVideoPipeline({
           brief,
           skip,
           blocked,
+          refusedCharacters: [...others, previous].filter(Boolean).flatMap(refusedCharactersOf),
           siblings: await loadSiblings(others.map((other) => ({ ...other, buffer: buffers.get(other.id) }))),
           used: used.map((picture) => ({ ...picture, buffer: buffers.get(picture.id) })),
         });
@@ -1146,7 +1246,8 @@ function createVideoPipeline({
     const pictures = episodePictures(scene, items);
     const [buffer, siblings] = [await downloadImage(item.public_url), await loadSiblings(pictures.siblings)];
     const others = await loadClosest(item.visual_shot || shot, pictures.used);
-    const reviewed = await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used });
+    const characters = storyCharacters(storyOf(scene), scene.storySources || []);
+    const reviewed = await reviewStillBuffer(buffer, scene, shot, { headline, siblings, others, used: pictures.used, characters });
     if (reviewed.unavailable) throw new Error(reviewed.correction);
     return {
       status: reviewed.ok ? 'ready' : 'rejected',
@@ -1172,8 +1273,8 @@ function createVideoPipeline({
     const boardItems = episode.outline_json?.youtube_stills?.items || [];
     const previous = boardItems.find((item) => item.id === stillId) || null;
     const briefs = storedBriefs(boardItems);
-    const { siblings, used } = episodePictures(scene, boardItems);
-    const brief = await briefForScene(scene, { aiText, episode, briefs, used });
+    const { siblings, used } = episodePictures(scene, await describeKept(boardItems.filter((item) => item.id !== stillId), scene));
+    const brief = await briefForScene(scene, { aiText, episode, briefs, used: [...sameStoryPictures(siblings), ...used] });
     // A blank regenerate moves on to a subject this card has not shown yet.
     const skip = [
       ...triedSubjects(previous),
@@ -1194,6 +1295,7 @@ function createVideoPipeline({
       brief,
       skip,
       blocked,
+      refusedCharacters: [previous, ...siblings].filter(Boolean).flatMap(refusedCharactersOf),
       siblings: await loadSiblings(siblings),
       used,
     });

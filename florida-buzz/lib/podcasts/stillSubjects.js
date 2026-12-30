@@ -5,10 +5,36 @@
  * - Real venues named after people or characters are places, not people.
  * - A subject must name something from the story clearly enough that it can be
  *   read only one way ("ships" alone can be drawn as spaceships).
+ * - A Disney or Star Wars character may be shown only when the story mentions it.
+ *   Real people, and characters from elsewhere, never are.
  */
 
-const CHARACTERS = 'mickey mouse|mickey|minnie mouse|minnie|donald duck|goofy|pluto|daisy duck|chip and dale|winnie the pooh|pooh|tigger|eeyore|pinocchio|darth vader|stormtroopers?|mandalorian|grogu|chewbacca|kylo ren|luke skywalker|princess leia|yoda|elsa|olaf|moana|stitch|belle|ariel|cinderella|rapunzel|pascal|simba|pumbaa|timon|nala|woody|buzz lightyear|jessie|sully|mike wazowski|lightning mcqueen|mater|nemo|dory|dumbo|bambi|peter pan|tinker bell|aladdin|jasmine|genie|mulan|pocahontas|tiana|merida|raya|mirabel|hercules|tarzan|jack sparrow|captain america|spider-man|iron man|thor|hulk|groot|rocket raccoon|maleficent|cruella|ursula|hades|scar|jafar|oswald|figment|orange bird|harry potter|hermione|dumbledore|walt disney|walt';
+const STORY_CHARACTERS = 'lightning mcqueen|winnie the pooh|captain america|queen of hearts|stormtroopers?|luke skywalker|buzz lightyear|rocket raccoon|jiminy cricket|chip and dale|princess leia|mike wazowski|anna and elsa|mickey mouse|minnie mouse|jack sparrow|cheshire cat|donald duck|darth vader|mandalorian|tinker bell|orange bird|daisy duck|cinderella|pocahontas|spider-man|maleficent|clarabelle|shelliemay|snow white|judy hopps|nick wilde|pinocchio|chewbacca|peter pan|boba fett|baby yoda|edna mode|kylo ren|rapunzel|hercules|iron man|han solo|aladdin|jasmine|mirabel|cruella|figment|mickey|minnie|tigger|eeyore|stitch|pascal|pumbaa|jessie|merida|tarzan|ursula|oswald|ahsoka|vader|ewoks?|piglet|sulley|baymax|goofy|pluto|grogu|moana|belle|ariel|simba|timon|woody|sully|mater|dumbo|bambi|genie|mulan|tiana|groot|hades|jafar|r2-d2|c-3po|duffy|pooh|yoda|elsa|olaf|nala|nemo|dory|raya|thor|hulk|scar|bb-8';
+const NEVER_SHOWN = 'harry potter|hermione|dumbledore|walt disney|walt';
+const CHARACTERS = `${STORY_CHARACTERS}|${NEVER_SHOWN}`;
 const CHARACTER_RE = new RegExp(`\\b(${CHARACTERS})\\b`, 'gi');
+const STORY_CHARACTER_RE = new RegExp(`\\b(${STORY_CHARACTERS})\\b`, 'gi');
+/** News sites whose names contain a character. Quoting one does not make the story about that character. */
+const SITE_NAMES = /\bmickey ?visit\b|\bmickey ?news\b|\bblog ?mickey\b/gi;
+const SAME_CHARACTER = { 'mickey mouse': 'mickey', 'minnie mouse': 'minnie', 'winnie the pooh': 'pooh', 'baby yoda': 'grogu', vader: 'darth vader', stormtroopers: 'stormtrooper', ewoks: 'ewok', sulley: 'sully' };
+
+/**
+ * Disney and Star Wars characters named in a text, one name each.
+ * `venues` also counts names inside places, such as "Chef Mickey's".
+ */
+function charactersIn(text, { venues = false } = {}) {
+  const value = String(text || '').replace(SITE_NAMES, ' ');
+  const found = (venues ? value : maskVenues(value)).match(STORY_CHARACTER_RE) || [];
+  // A lowercase "stitch", "scar" or "genie" is an ordinary word.
+  return [...new Set(found.filter((name) => /^[A-Z]/.test(name)).map((name) => SAME_CHARACTER[name.toLowerCase()] || name.toLowerCase()))];
+}
+
+/** Remove names the story may show, so what is left is only what it may not. */
+function maskCharacters(text, allowed = []) {
+  return allowed.length
+    ? String(text || '').replace(STORY_CHARACTER_RE, (name) => (allowed.includes(SAME_CHARACTER[name.toLowerCase()] || name.toLowerCase()) ? ' ' : name))
+    : String(text || '');
+}
 
 /**
  * Venues whose names contain a person or character.
@@ -50,6 +76,21 @@ const VENUES = [
     'Jaleo by José Andrés', 'Frontera Cocina', 'Morimoto Asia', "Amorette's Patisserie", "Todd English's bluezoo",
     "Olivia's Cafe", "Sebastian's Bistro", "Remy's Ratatouille Adventure",
   ].map((name) => ({ name })),
+  { name: 'Guardians of the Galaxy: Cosmic Rewind' },
+];
+
+/** Rides, shows and landmarks. The short names people say are places too, even when a film shares the name. */
+const ATTRACTIONS = [
+  'TRON Lightcycle / Run', 'TRON Lightcycle Run', 'TRON Lightcycle', 'TRON', 'Cosmic Rewind', 'Haunted Mansion',
+  'Pirates of the Caribbean', 'Jungle Cruise', 'Space Mountain', 'Big Thunder Mountain Railroad', 'Big Thunder Mountain',
+  'Seven Dwarfs Mine Train', "it's a small world", 'PeopleMover', 'Carousel of Progress', 'Astro Orbiter', 'Mad Tea Party',
+  'Monsters, Inc. Laugh Floor', 'Country Bear Musical Jamboree', 'Country Bear Jamboree', 'Hall of Presidents',
+  'Tomorrowland Speedway', 'Spaceship Earth', 'Test Track', "Soarin' Around the World", "Soarin'", 'Mission: SPACE',
+  'Living with the Land', 'Frozen Ever After', 'Gran Fiesta Tour', 'Slinky Dog Dash', 'Toy Story Mania', 'Alien Swirling Saucers',
+  'Millennium Falcon: Smugglers Run', 'Smugglers Run', 'Star Wars: Rise of the Resistance', 'Rise of the Resistance', 'Star Tours',
+  'Tower of Terror', 'The Hollywood Tower Hotel', "Rock 'n' Roller Coaster", 'Fantasmic!', 'Fantasmic', 'Avatar Flight of Passage',
+  'Flight of Passage', "Na'vi River Journey", 'Kilimanjaro Safaris', 'Expedition Everest', 'Kali River Rapids', 'DINOSAUR',
+  'Tree of Life', 'Festival of the Lion King', 'Cinderella Castle', 'VelociCoaster', 'Stardust Racers',
 ];
 
 const VENUE_NOUN = 'Adventures?|Railway|Railroad|Flight|Table|Castle|Terrace|Restaurant|Cafe|Café|Theater|Theatre|Tavern|Grotto|Hall|Spin|Voyage|Journey|Palace|Kitchen|Bakehouse|Bakery|Patisserie|Lounge|Bar|Grille?|Diner|Bistro|Cantina|Shop|Shoppe|Store|Emporium|Gallery|Museum|Presents|Party|Carousel|Carrousel|Treehouse|Island|Lagoon|Village|Station|Workshop|Boutique|Market|Marketplace';
@@ -61,7 +102,7 @@ function escapeRe(value) {
 
 const venuePattern = (name) => escapeRe(name).replace(/['’]/g, "['’]").replace(/\s+/g, '\\s+');
 const VENUE_RE = new RegExp(
-  `(?<![\\w])(?:${VENUES.map((v) => v.name).sort((a, b) => b.length - a.length).map(venuePattern).join('|')})(?![\\w])`,
+  `(?<![\\w])(?:${[...VENUES.map((v) => v.name), ...ATTRACTIONS].sort((a, b) => b.length - a.length).map(venuePattern).join('|')})(?![\\w])`,
   'gi'
 );
 
@@ -84,6 +125,40 @@ function maskVenues(text, avoid = []) {
 
 function isVenueName(name) {
   return maskVenues(name).trim() === TOKEN;
+}
+
+const ATTRACTION_RE = new RegExp(`(?<!\\w)(?:${[...ATTRACTIONS].sort((a, b) => b.length - a.length).map(venuePattern).join('|')})(?!\\w)`, 'gi');
+
+/** Rides and landmarks named in a text, each under one name: "TRON Lightcycle / Run" and "TRON" match. */
+function attractionsIn(text) {
+  return [...new Set((String(text || '').match(ATTRACTION_RE) || []).map((name) => {
+    const short = name.toLowerCase();
+    return /^tron\b/.test(short) ? 'tron' : short;
+  }))];
+}
+
+const PLACE_NAME = /\b(?:rides?|coaster|roller coaster|run|rewind|mansion|railway|railroad|cruise|mountain|cay|island|pavilion|theat(?:er|re)|resort|hotel|inn|lodge|restaurant|cafe|café|lounge|marketplace|mercantile|gallery|museum|castle|speedway|safaris?|point|springs|studios|kingdom|center|village)$/i;
+const BUSINESS = 'stores?|shops?|boutiques?|retailers?|brands?|storefronts?|restaurants?|bakery|chain';
+
+/** A whole film or show is not a person, so its name alone is no reason to drop a subject. */
+const FRANCHISE = /^(?:star wars|marvel|pixar|guardians of the galaxy|frozen|toy story|cars|zootopia|encanto|avatar|the lion king|inside out|monsters,? inc\.?)$/i;
+
+/**
+ * A name the writer lists to avoid that is really a ride, venue, store, brand or film.
+ * People are never cleared, even when a shop carries their name.
+ */
+function isPlaceOrBrand(name, evidence = '', people = []) {
+  const value = String(name || '').trim();
+  if (isVenueName(value) || FRANCHISE.test(value)) return true;
+  if (new RegExp(CHARACTER_RE.source, 'i').test(maskVenues(value))) return false;
+  if (people.some((person) => person.toLowerCase().includes(value.toLowerCase()) || value.toLowerCase().includes(person.toLowerCase()))) return false;
+  if (PLACE_NAME.test(value) || /^(?:the )?(?:florida )?buzz(?: board)?$/i.test(value)) return true;
+  const said = venuePattern(value);
+  return new RegExp(
+    `(?<!\\w)${said}(?:['’]s)?(?:\\s+[\\w’'-]+){0,3}\\s+(?:${BUSINESS})\\b`
+    + `|\\b(?:${BUSINESS})(?:,| like| such as| called| named)?\\s+${said}(?!\\w)`
+    + `|(?<!\\w)${said}(?:\\s+[\\w’'-]+){0,6}\\s+clos(?:ed|es|ing|ure)\\b`, 'i'
+  ).test(String(evidence));
 }
 
 /** Run `fn` on text with venue names held aside, then put the names back. */
@@ -182,6 +257,11 @@ function completeSubject(subject, topic, evidence = '') {
   return subjectProblem(joined, evidence) ? '' : joined;
 }
 
+const ABSTRACT = words('exit report update plan announcement change news detail rumor claim question debate dilemma decision departure arrival debut return week month future');
+
+/** "Exit Report" names no object, so a picture cannot be about it. */
+const isAbstractTopic = (topic) => tokens(topic).every((t) => ABSTRACT.has(t));
+
 /** The subject without the story context added by completeSubject. */
 function subjectCore(subject, topic) {
   const text = String(subject || '');
@@ -225,10 +305,15 @@ module.exports = {
   CHARACTER_RE,
   GENERIC_WORDS,
   STOP,
+  attractionsIn,
+  charactersIn,
   completeSubject,
   escapeRe,
+  isAbstractTopic,
+  isPlaceOrBrand,
   isVenueName,
   keepingVenues,
+  maskCharacters,
   maskVenues,
   meaningfulTokens,
   promptVenueNames,
