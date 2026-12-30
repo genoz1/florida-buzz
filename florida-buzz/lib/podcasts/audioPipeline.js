@@ -140,7 +140,7 @@ async function makeSilenceBuffer(ffmpegPath, durationMs) {
  * Join fal TTS sections. Trim identical end-padding from each chunk and insert
  * short *varied* gaps so section seams do not lock to one metronomic pause.
  */
-async function concatMp3Buffers(buffers, ffmpegPath, { varySectionGaps = true } = {}) {
+async function concatMp3Buffers(buffers, ffmpegPath, { varySectionGaps = true, sectionSeconds = null } = {}) {
   if (!buffers.length) throw new Error('No audio sections to join');
   if (buffers.length === 1) {
     return trimEdgeSilence(buffers[0], ffmpegPath);
@@ -155,6 +155,10 @@ async function concatMp3Buffers(buffers, ffmpegPath, { varySectionGaps = true } 
       const part = path.join(dir, `part-${i}.mp3`);
       await fsp.writeFile(part, trimmed);
       parts.push(part);
+      if (sectionSeconds) {
+        const gap = varySectionGaps && i < buffers.length - 1 ? Math.max(0.02, Math.min(0.55, interSectionGapMs(i) / 1000)) : 0;
+        sectionSeconds.push((Number(await probeMp3DurationSec(trimmed, ffmpegPath)) || 0) + gap);
+      }
       if (varySectionGaps && i < buffers.length - 1) {
         const gapMs = interSectionGapMs(i);
         const silence = await makeSilenceBuffer(ffmpegPath, gapMs);
@@ -737,7 +741,9 @@ function createAudioPipeline({ cfg, store, fal, eleven, ffmpegPath, onPreviewRea
         );
       }
 
-      let master = await concatMp3Buffers(buffers, ffmpegPath);
+      const joinedSeconds = marked.length === buffers.length ? [] : null;
+      let master = await concatMp3Buffers(buffers, ffmpegPath, { sectionSeconds: joinedSeconds });
+      let introSeconds = 0;
       let introAttached = false;
       let presenceApplied = false;
       jobResult = {
@@ -768,6 +774,7 @@ function createAudioPipeline({ cfg, store, fal, eleven, ffmpegPath, onPreviewRea
         if (intro?.length) {
           master = await prependAudioBuffer(intro, master, ffmpegPath);
           introAttached = true;
+          introSeconds = Number(await probeMp3DurationSec(intro, ffmpegPath).catch(() => 0)) || 0;
         } else if (!presenceApplied) {
           master = await encodePodcastMaster(master, ffmpegPath);
         }
@@ -786,6 +793,20 @@ function createAudioPipeline({ cfg, store, fal, eleven, ffmpegPath, onPreviewRea
         presence_fx: presenceApplied,
       };
       await store.updateJob(job.id, { result: jobResult });
+      if (joinedSeconds?.length === marked.length) {
+        // Replace raw section lengths with the trimmed, gapped lengths in the master.
+        const outline = episode.outline_json && typeof episode.outline_json === 'object' ? { ...episode.outline_json } : {};
+        marked.forEach((segment, i) => {
+          audioSectionTimings[String(segment.slug || `section-${i + 1}`).toLowerCase()] = joinedSeconds[i];
+        });
+        outline.audio_section_timings = audioSectionTimings;
+        outline.audio_section_timings_at = new Date().toISOString();
+        if (!introAttached || introSeconds > 0) outline.audio_intro_seconds = introSeconds;
+        else delete outline.audio_intro_seconds;
+        await store.updateEpisode(episode.id, { outline_json: outline }).catch((err) => {
+          console.warn(`[podcasts] could not store joined audio_section_timings: ${err.message}`);
+        });
+      }
       const saved = await persistMaster(episode, master);
       await store.updateJob(job.id, {
         status: 'complete',

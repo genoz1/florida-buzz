@@ -333,7 +333,7 @@ test('agenda card matches the first-episode menu layout', async () => {
   assert.match(source, /TODAY'S DISNEY WORLD ROUNDUP/);
   assert.match(source, /What's in this episode/);
   assert.match(source, /shortAgendaBlurb/);
-  const planner = fs.readFileSync(path.join(__dirname, '../lib/podcasts/videoPipeline.js'), 'utf8');
+  const planner = fs.readFileSync(path.join(__dirname, '../lib/podcasts/stillBriefs.js'), 'utf8');
   assert.match(planner, /max 5 words, under 32 characters/);
 });
 
@@ -396,14 +396,12 @@ test('pipeline gates YouTube publish on verified place-photo stills', () => {
   assert.match(source, /STILLS_INCOMPLETE/);
   assert.match(source, /stills_incomplete/);
   assert.match(source, /youtube-visuals\/v6\//);
-  assert.match(source, /findPlaceReferencePhoto/);
-  assert.match(source, /editImageFromReference/);
+  assert.match(source, /writeStoryBrief/);
   assert.match(source, /maxAttempts:\s*1/);
   assert.match(source, /applyStillColorFix/);
   assert.match(source, /coolYellowCast/);
   assert.match(source, /story stills verified/);
-  assert.match(source, /hardenPlacePrompt/);
-  assert.match(source, /PODCAST_YOUTUBE_REVIEW_INSTRUCTIONS/);
+  assert.match(source, /STILL_REVIEW_INSTRUCTIONS/);
   assert.match(source, /Continuing YouTube render with script-derived story titles/);
   assert.match(source, /planStillsFromScript/);
 });

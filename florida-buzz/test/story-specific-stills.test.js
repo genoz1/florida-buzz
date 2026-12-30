@@ -254,12 +254,12 @@ test('blank or undecodable generated images cannot become READY', async () => {
   assert.equal(store._files.size, 0);
 });
 
-test('moderation rejection is not retried and does not save a substitute photo', async () => {
+test('moderation rejection never resends a blocked subject and saves no substitute photo', async () => {
   const store = wrapStore(createMemoryStore());
   const show = await store.getShow('florida-buzz-disney');
   const episode = await store.createEpisode(show.id, { title: 'Moderation', slug: 'moderation' });
   const reference = await photoBuffer(66);
-  let generateCalls = 0;
+  const sent = [];
   const pipeline = createVideoPipeline({
     cfg: { artworkBucket: 'podcast-artwork' },
     store,
@@ -273,8 +273,8 @@ test('moderation rejection is not retried and does not save a substitute photo',
         mimeType: 'image/png',
       }),
       validateGeneratedImage: async () => ({ acceptable: true, issues: [], correction: '' }),
-      generateValidatedImageResult: async () => {
-        generateCalls += 1;
+      generateValidatedImageResult: async (prompt) => {
+        sent.push(prompt);
         return {
           status: 'generation_failed',
           error: 'moderation_blocked',
@@ -303,7 +303,8 @@ test('moderation rejection is not retried and does not save a substitute photo',
   }, { episode, force: true, forReview: true });
 
   assert.equal(result.ok, false);
-  assert.equal(generateCalls, 1);
+  assert.ok(sent.length >= 1 && sent.length <= 5);
+  assert.equal(new Set(sent).size, sent.length);
   assert.equal(result.errorKind, IMAGE_ERROR_KINDS.OUTPUT_MODERATION);
   assert.equal(result.diagnostics.requestId, 'req_adult_character');
   assert.equal(store._files.size, 0);

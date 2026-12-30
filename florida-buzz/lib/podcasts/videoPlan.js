@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { SEGMENT_MARKER_RE, formatScriptForTts } = require('./script');
+const { endsClause, endsSentence, splitSpeech, wordsOf } = require('./speechSplit');
 
 const AUDIO_TAG_RE = /\[[a-z][a-z0-9 ,'-]{0,40}\]/gi;
 const DEFAULT_IMAGES_PER_TOPIC = 2;
@@ -149,7 +150,24 @@ function allocateDurations({
 }
 
 function stillDurationWeights(stills) {
-  return stills.map((still) => Math.max(1, plainSpeech(still.passage || still.caption || '').split(/\s+/).filter(Boolean).length));
+  return stills.map((still) => Math.max(1, speechWeight(still.passage || still.caption || '')));
+}
+
+/** Approximate spoken length: characters plus a pause after punctuation. */
+function wordWeight(word) {
+  const letters = String(word || '').replace(/[^\p{L}\p{N}]/gu, '').length || 1;
+  return letters + 1 + (endsSentence(word) ? 6 : endsClause(word) ? 2 : 0);
+}
+
+function speechWeight(text) {
+  return wordsOf(text).reduce((sum, word) => sum + wordWeight(word), 0);
+}
+
+/** Give each still its own contiguous slice of the segment, in order. */
+function captionSlices(stills, speech) {
+  const slices = stills.map((still) => wordsOf(still.passage || still.caption || '').join(' '));
+  if (slices.every(Boolean) && slices.join(' ') === wordsOf(speech).join(' ')) return slices;
+  return splitSpeech(speech, stills.length);
 }
 
 function buildScenePlan({
@@ -162,6 +180,7 @@ function buildScenePlan({
   segmentDurationsBySlug = null,
   stillPlan = null,
   sources = [],
+  alignment = null,
 } = {}) {
   const segments = parseMarkedSegments(scriptText);
   if (!segments.length) throw new Error('Podcast script has no usable segments');
@@ -172,7 +191,14 @@ function buildScenePlan({
       sources,
       imagesPerTopic,
     });
-  const plannedTopics = Array.isArray(planned.topics) && planned.topics.length ? planned.topics : topicMeta;
+  const plannedTopics = Array.isArray(planned.topics) && planned.topics.length
+    ? planned.topics.map((topic) => {
+      const meta = (topicMeta || []).find((entry) => entry && entry.slug === topic.slug && entry.fromBrief);
+      return meta
+        ? { ...topic, title: meta.title || topic.title, description: meta.description || '' }
+        : topic;
+    })
+    : topicMeta;
   const timed = allocateDurations({
     segments,
     totalSeconds,
@@ -184,19 +210,29 @@ function buildScenePlan({
   // Keep one continuous cover through bumper + “Let’s go” so the train-horn outro
   // does not fade the same artwork off and back on.
   let coverSeconds = Math.max(0, Number(bumperSeconds) || 0);
+  let clock = coverSeconds;
 
   timed.forEach((segment, index) => {
+    const segmentStart = clock;
+    clock += segment.durationSeconds;
     if (index === 0 || segment.slug === 'open') {
       const split = splitNamedOpen(segment);
       const words = Math.max(1, split.introWords + split.agendaWords);
-      const introDuration = segment.durationSeconds * (Math.max(1, split.introWords) / words);
+      let introDuration = segment.durationSeconds * (Math.max(1, split.introWords) / words);
+      const openTimes = alignment?.segments?.[segment.slug];
+      if (openTimes && split.agendaWords > 0 && openTimes[split.introWords] != null) {
+        introDuration = Math.min(Math.max(0.5, segment.durationSeconds - 1), Math.max(0.5, openTimes[split.introWords] - segmentStart));
+      }
+      if (split.agendaWords > 0 && segment.durationSeconds > 2) {
+        introDuration = Math.min(introDuration, segment.durationSeconds - 1);
+      }
       coverSeconds += introDuration;
       if (coverSeconds > 0) {
         scenes.push({ kind: 'cover', durationSeconds: coverSeconds, label: 'Florida Buzz intro' });
         coverSeconds = 0;
       }
       if (split.agendaWords > 0) {
-        scenes.push({ kind: 'agenda', durationSeconds: Math.max(1, segment.durationSeconds - introDuration), label: 'Today’s topics' });
+        scenes.push({ kind: 'agenda', durationSeconds: Math.max(0.1, segment.durationSeconds - introDuration), label: 'Today’s topics' });
       }
       return;
     }
@@ -222,40 +258,63 @@ function buildScenePlan({
       return;
     }
 
+    const speech = plainSpeech(segment.text);
     const plannedStills = (planned.stills || []).filter((still) => still.segmentSlug === segment.slug);
     const fallbackPrompts = Array.isArray(segment.prompts) ? segment.prompts.filter(Boolean) : [];
     const stills = plannedStills.length
       ? plannedStills
-      : Array.from({ length: Math.max(1, Math.min(3, Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC)) }, (_, i) => ({
-        segmentSlug: segment.slug,
-        imageIndex: i,
-        label: segment.title,
-        subject: segment.title,
-        passage: splitCaptionChunks(plainSpeech(segment.text), Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC)[i] || '',
-        prompt: fallbackPrompts[i] || '',
-        category: segment.category,
-      }));
-    const weights = stillDurationWeights(stills);
+      : splitSpeech(speech, Math.max(1, Math.min(3, Number(imagesPerTopic) || DEFAULT_IMAGES_PER_TOPIC)))
+        .filter(Boolean)
+        .map((passage, i) => ({
+          segmentSlug: segment.slug,
+          imageIndex: i,
+          label: segment.title,
+          subject: segment.title,
+          passage,
+          story: speech,
+          prompt: fallbackPrompts[i] || '',
+          category: segment.category,
+        }));
+    const slices = captionSlices(stills, speech);
+    const weights = stillDurationWeights(slices.map((passage) => ({ passage })));
     const weightSum = weights.reduce((sum, weight) => sum + weight, 0) || stills.length;
+    const wordTimes = alignment?.segments?.[segment.slug];
+    const aligned = Array.isArray(wordTimes) && wordTimes.length === wordsOf(speech).length;
+    const offsets = [];
+    slices.reduce((offset, slice) => { offsets.push(offset); return offset + wordsOf(slice).length; }, 0);
+    const starts = [];
+    let cursor = segmentStart;
+    stills.forEach((_, i) => {
+      starts.push(aligned && i > 0 ? wordTimes[offsets[i]] : cursor);
+      cursor += segment.durationSeconds * (weights[i] / weightSum);
+    });
+    starts.push(segmentStart + segment.durationSeconds);
+
     stills.forEach((still, i) => {
-      const stillDuration = segment.durationSeconds * (weights[i] / weightSum);
-      const prompt =
-        still.prompt ||
-        fallbackPrompts[i] ||
-        `Cinematic photorealistic editorial travel photograph of ${still.label || segment.title} at Walt Disney World, ` +
-          `immersive eye-level view, bright Florida daylight, strong foreground subject, no text or logos`;
-      const caption = still.passage || still.caption || '';
-      const captionBeats = captionBeatsFromSpeech(caption, stillDuration);
+      const stillStart = starts[i];
+      const stillDuration = Math.max(0.1, starts[i + 1] - stillStart);
+      const prompt = still.prompt || fallbackPrompts[i] || '';
+      const caption = slices[i];
+      const localTimes = aligned
+        ? wordTimes.slice(offsets[i], offsets[i] + wordsOf(caption).length).map((t) => Math.max(0, t - stillStart))
+        : null;
+      const captionBeats = captionBeatsFromSpeech(caption, stillDuration, { wordTimes: localTimes });
       scenes.push({
         kind: 'topic',
         durationSeconds: stillDuration,
         label: still.label || segment.title,
         subject: still.subject || still.label || segment.title,
+        planLabel: still.planLabel || still.label || segment.title,
         description: segment.description || '',
         category: still.category || segment.category,
         prompt,
         caption,
         passage: caption,
+        story: still.story || speech,
+        storyKey: still.storyKey || '',
+        briefKey: still.briefKey || still.storyKey || '',
+        shotIndex: Number(still.shotIndex ?? still.imageIndex) || 0,
+        storySources: still.storySources || [],
         captionBeats,
         imageIndex: Number(still.imageIndex) || i,
         visualKey: stableVisualKey({ episodeId, segmentSlug: segment.slug, index: Number(still.imageIndex) || i }),
@@ -286,51 +345,62 @@ function splitCaptionChunks(speech, count = 2) {
 }
 
 /**
- * Timed caption beats so on-screen text advances with spoken words
- * instead of freezing one long line for the whole still.
+ * Timed caption beats so on-screen text advances with spoken words.
+ * `wordTimes` holds one start time per word, relative to the still.
  */
 function captionBeatsFromSpeech(speech, durationSeconds, {
   maxWordsPerBeat = 18,
   maxCharsPerBeat = 120,
-  minBeatSeconds = 2.2,
+  wordTimes = null,
 } = {}) {
-  const duration = Math.max(0.8, Number(durationSeconds) || 1);
-  const words = plainSpeech(speech).split(/\s+/).filter(Boolean);
+  const duration = Math.max(0.1, Number(durationSeconds) || 1);
+  const words = wordsOf(plainSpeech(speech));
   if (!words.length) return [{ text: '', start: 0, end: duration }];
 
-  const texts = [];
-  let cur = [];
-  const flush = () => {
-    if (!cur.length) return;
-    texts.push(cur.join(' '));
-    cur = [];
-  };
-  for (const word of words) {
-    const next = cur.length ? `${cur.join(' ')} ${word}` : word;
-    if (cur.length && (cur.length >= maxWordsPerBeat || next.length > maxCharsPerBeat)) {
-      flush();
-      cur = [word];
-    } else {
-      cur.push(word);
+  const groups = [];
+  let begin = 0;
+  while (begin < words.length) {
+    let end = begin;
+    let chars = 0;
+    while (end < words.length && end - begin < maxWordsPerBeat) {
+      const next = chars + (chars ? 1 : 0) + words[end].length;
+      if (end > begin && next > maxCharsPerBeat) break;
+      chars = next;
+      end += 1;
+      if (end - begin >= 6 && endsSentence(words[end - 1])) break;
     }
+    // Prefer breaking at a clause boundary over cutting mid-phrase.
+    if (end < words.length && !endsSentence(words[end - 1]) && !endsClause(words[end - 1])) {
+      for (let i = end - 1; i >= begin + 6; i -= 1) {
+        if (endsClause(words[i]) || endsSentence(words[i])) { end = i + 1; break; }
+      }
+    }
+    // Avoid leaving a one- or two-word tail on its own plate.
+    const tail = words.length - end;
+    if (tail > 0 && tail <= 3 && end - begin > 8 && !endsSentence(words[end - 1])) end -= 4 - tail;
+    groups.push({ begin, end, text: words.slice(begin, end).join(' ') });
+    begin = end;
   }
-  flush();
 
-  const weights = texts.map((text) => Math.max(1, text.split(/\s+/).length));
-  const weightSum = weights.reduce((sum, w) => sum + w, 0);
-  let t = 0;
-  const beats = texts.map((text, index) => {
-    const start = t;
-    let end = index === texts.length - 1
-      ? duration
-      : Math.min(duration, t + (weights[index] / weightSum) * duration);
-    if (index < texts.length - 1 && end - start < minBeatSeconds) {
-      end = Math.min(duration, start + minBeatSeconds);
-    }
-    t = end;
-    return { text, start, end };
-  });
-  if (beats.length) beats[beats.length - 1].end = duration;
+  let times = Array.isArray(wordTimes) && wordTimes.length === words.length ? wordTimes : null;
+  if (!times) {
+    const total = words.reduce((sum, w) => sum + wordWeight(w), 0) || 1;
+    let acc = 0;
+    times = words.map((w) => {
+      const t = (acc / total) * duration;
+      acc += wordWeight(w);
+      return t;
+    });
+  }
+  const beats = groups.map((group, index) => ({
+    text: group.text,
+    start: index === 0 ? 0 : Math.min(duration, Math.max(0, times[group.begin])),
+    end: duration,
+  }));
+  for (let i = 1; i < beats.length; i += 1) {
+    beats[i].start = Math.max(beats[i].start, beats[i - 1].start);
+    beats[i - 1].end = beats[i].start;
+  }
   return beats;
 }
 
@@ -347,6 +417,8 @@ module.exports = {
   splitCaptionChunks,
   splitNamedOpen,
   stableVisualKey,
+  speechWeight,
   stillDurationWeights,
+  wordWeight,
   wordCount,
 };
